@@ -2,6 +2,8 @@ import express from "express";
 const router = express.Router();
 import {
  authUser,
+ logoutUser,
+ getSession,
  registerUser,
  getUserProfile,
  updateUserProfile,
@@ -10,11 +12,13 @@ import {
  getUserById,
  updateUser,
 } from "../controllers/userController.js";
-import { protect, admin } from "../middleware/authMiddleware.js";
+import { protect, optionalAuth, admin } from "../middleware/authMiddleware.js";
 import { loginLimiter, registerLimiter } from "../middleware/rateLimit.js";
 
 router.route("/").post(registerLimiter, registerUser).get(protect, admin, getUsers);
 router.post("/login", loginLimiter, authUser);
+router.post("/logout", logoutUser);
+router.get("/session", optionalAuth, getSession);
 router
  .route("/profile")
  .get(protect, getUserProfile)

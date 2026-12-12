@@ -1,5 +1,5 @@
 import asyncHandler from "express-async-handler";
-import generateToken from "../utils/generateToken.js";
+import { setAuthCookie, clearAuthCookie } from "../utils/authCookie.js";
 import User from "../models/userModel.js";
 
 const normalizeEmail = (email) =>
@@ -7,7 +7,16 @@ const normalizeEmail = (email) =>
 
 const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
 
-// @desc Auth user & get token
+// What the browser is told about a user. The login itself lives only in the
+// httpOnly cookie, never in a response body.
+const publicUser = (user) => ({
+ _id: user._id,
+ name: user.name,
+ email: user.email,
+ isAdmin: user.isAdmin,
+});
+
+// @desc Log in: sets the httpOnly auth cookie
 // @route POST /api/users/login
 // @access Public
 const authUser = asyncHandler(async (req, res) => {
@@ -20,13 +29,8 @@ const authUser = asyncHandler(async (req, res) => {
    : null;
 
  if (user && (await user.matchPassword(password))) {
-  res.json({
-   _id: user._id,
-   name: user.name,
-   email: user.email,
-   isAdmin: user.isAdmin,
-   token: generateToken(user._id),
-  });
+  setAuthCookie(res, user._id);
+  res.json(publicUser(user));
  } else {
   res.status(401);
   throw new Error("Invalid email or password");
@@ -59,13 +63,8 @@ const registerUser = asyncHandler(async (req, res) => {
  });
 
  if (user) {
-  res.status(201).json({
-   _id: user._id,
-   name: user.name,
-   email: user.email,
-   isAdmin: user.isAdmin,
-   token: generateToken(user._id),
-  });
+  setAuthCookie(res, user._id);
+  res.status(201).json(publicUser(user));
  } else {
   res.status(400);
   throw new Error("Invalid user data");
@@ -77,6 +76,23 @@ const applyNameEmailPassword = (user, body) => {
  const email = normalizeEmail(body.email);
  if (email) user.email = email;
  if (isNonEmptyString(body.password)) user.password = body.password;
+};
+
+// @desc Log out: clears the auth cookie. Needs no valid login, so a stale
+//       or broken cookie can always be cleared.
+// @route POST /api/users/logout
+// @access Public
+const logoutUser = (req, res) => {
+ clearAuthCookie(res);
+ res.json({ message: "Logged out" });
+};
+
+// @desc Who is logged in: { user } or { user: null }. Always 200, so a
+//       logged-out visitor is not an error.
+// @route GET /api/users/session
+// @access Public
+const getSession = (req, res) => {
+ res.json({ user: req.user ? publicUser(req.user) : null });
 };
 
 // @desc GET user Profile
@@ -109,13 +125,8 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 
   const updatedUser = await user.save();
 
-  res.json({
-   _id: updatedUser._id,
-   name: updatedUser.name,
-   email: updatedUser.email,
-   isAdmin: updatedUser.isAdmin,
-   token: generateToken(updatedUser._id),
-  });
+  setAuthCookie(res, updatedUser._id);
+  res.json(publicUser(updatedUser));
  } else {
   res.status(404);
   throw new Error("User Not Found");
@@ -188,6 +199,8 @@ const updateUser = asyncHandler(async (req, res) => {
 
 export {
  authUser,
+ logoutUser,
+ getSession,
  registerUser,
  getUserProfile,
  updateUserProfile,

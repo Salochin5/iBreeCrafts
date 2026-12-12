@@ -2,8 +2,9 @@ import path from "path";
 import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
+import cookieParser from "cookie-parser";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
-import { uploadDir } from "./config/settings.js";
+import { uploadDir, paypalConfig } from "./config/settings.js";
 
 import productRoutes from "./routes/productRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -27,8 +28,8 @@ const createApp = () => {
     directives: {
      defaultSrc: ["'self'"],
      scriptSrc: ["'self'", ...PAYPAL],
-     styleSrc: ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com"],
-     fontSrc: ["'self'", "data:", "https://cdnjs.cloudflare.com"],
+     styleSrc: ["'self'", "'unsafe-inline'"],
+     fontSrc: ["'self'", "data:"],
      imgSrc: ["'self'", "data:", ...PAYPAL],
      connectSrc: ["'self'", ...PAYPAL],
      frameSrc: ["'self'", ...PAYPAL],
@@ -42,15 +43,18 @@ const createApp = () => {
  }
 
  app.use(express.json({ limit: "100kb" }));
+ app.use(cookieParser());
 
  app.use("/api/products", productRoutes);
  app.use("/api/users", userRoutes);
  app.use("/api/orders", orderRoutes);
  app.use("/api/upload", uploadRoutes);
 
- app.get("/api/config/paypal", (req, res) =>
-  res.send(process.env.PAYPAL_CLIENT_ID)
- );
+ // Public: the client ID is meant for the browser. The secret never leaves the server.
+ app.get("/api/config/paypal", (req, res) => {
+  const { clientId, currency } = paypalConfig();
+  res.json({ clientId: clientId ?? null, currency });
+ });
 
  const root = path.resolve();
  app.use("/uploads", express.static(path.resolve(root, uploadDir())));

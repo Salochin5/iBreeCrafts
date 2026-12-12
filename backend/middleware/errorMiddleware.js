@@ -28,6 +28,7 @@ const errorHandler = (err, req, res, next) => {
 
  res.status(statusCode).json({
   message,
+  ...(typeof err.issue === "string" ? { issue: err.issue } : {}),
   stack: process.env.NODE_ENV === "production" ? null : err.stack,
  });
 };

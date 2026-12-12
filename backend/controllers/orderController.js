@@ -3,7 +3,14 @@ import mongoose from "mongoose";
 import Order from "../models/orderModel.js";
 import Product from "../models/productModel.js";
 import { pricingConfig, paypalConfig } from "../config/settings.js";
-import { fetchPayPalOrder, checkPayPalOrder } from "../utils/paypal.js";
+import {
+ createPayPalOrder,
+ fetchPayPalOrder,
+ capturePayPalOrder,
+ checkPayPalOrder,
+ checkPayPalCapture,
+ paypalIssue,
+} from "../utils/paypal.js";
 
 const MAX_ORDER_LINES = 100;
 
@@ -21,13 +28,10 @@ const isOwner = (order, user) => {
  return ownerId != null && ownerId.toString() === user._id.toString();
 };
 
-// @desc Create new order. Prices always come from the database; any prices
-//       in the request body are ignored.
-// @route POST /api/orders
-// @access Private
-const addOrderItems = asyncHandler(async (req, res) => {
- const { orderItems, shippingAddress, paymentMethod } = req.body ?? {};
-
+// Price order lines from the database. Shared by order creation and the
+// quote, so both always agree. Refuses (400) bad lines; prices sent by the
+// browser are never read.
+const priceOrder = async (res, orderItems) => {
  if (!Array.isArray(orderItems) || orderItems.length === 0) {
   badRequest(res, "No order items");
  }
@@ -70,8 +74,43 @@ const addOrderItems = asyncHandler(async (req, res) => {
    image: product.image,
    price: fromCents(priceCents),
    qty,
+   lineTotal: fromCents(priceCents * qty),
   });
  }
+
+ const { taxRate, freeShippingThreshold, shippingPrice } = pricingConfig();
+ const shippingCents =
+  itemsCents >= Math.round(freeShippingThreshold * 100)
+   ? 0
+   : Math.round(shippingPrice * 100);
+ const taxCents = Math.round(itemsCents * taxRate);
+ const totalCents = itemsCents + shippingCents + taxCents;
+
+ return {
+  orderItems: lines,
+  itemsPrice: fromCents(itemsCents),
+  taxPrice: fromCents(taxCents),
+  shippingPrice: fromCents(shippingCents),
+  totalPrice: fromCents(totalCents),
+ };
+};
+
+// @desc Price a cart with the same code that creates orders. Nothing is saved.
+// @route POST /api/orders/quote
+// @access Public
+const quoteOrder = asyncHandler(async (req, res) => {
+ const quote = await priceOrder(res, req.body?.orderItems);
+ res.json({ ...quote, currency: paypalConfig().currency });
+});
+
+// @desc Create new order. Prices always come from the database; any prices
+//       in the request body are ignored.
+// @route POST /api/orders
+// @access Private
+const addOrderItems = asyncHandler(async (req, res) => {
+ const { orderItems, shippingAddress, paymentMethod } = req.body ?? {};
+
+ const quote = await priceOrder(res, orderItems);
 
  if (
   !shippingAddress ||
@@ -85,16 +124,9 @@ const addOrderItems = asyncHandler(async (req, res) => {
   badRequest(res, "Payment method is required");
  }
 
- const { taxRate, freeShippingThreshold, shippingPrice } = pricingConfig();
- const shippingCents =
-  itemsCents >= Math.round(freeShippingThreshold * 100)
-   ? 0
-   : Math.round(shippingPrice * 100);
- const taxCents = Math.round(itemsCents * taxRate);
- const totalCents = itemsCents + shippingCents + taxCents;
-
  const order = await Order.create({
-  orderItems: lines,
+  ...quote,
+  orderItems: quote.orderItems.map(({ lineTotal, ...line }) => line),
   user: req.user._id,
   shippingAddress: {
    address: shippingAddress.address,
@@ -103,10 +135,6 @@ const addOrderItems = asyncHandler(async (req, res) => {
    country: shippingAddress.country,
   },
   paymentMethod,
-  itemsPrice: fromCents(itemsCents),
-  taxPrice: fromCents(taxCents),
-  shippingPrice: fromCents(shippingCents),
-  totalPrice: fromCents(totalCents),
  });
 
  res.status(201).json(order);
@@ -133,12 +161,10 @@ const getOrderById = asyncHandler(async (req, res) => {
  res.json(order);
 });
 
-// @desc Update order to paid, after verifying the payment with PayPal
-// @route PUT /api/orders/:id/pay
-// @access Private (owner only)
-const updateOrderToPaid = asyncHandler(async (req, res) => {
+// Loads the order for a payment step: it must exist, belong to the caller
+// and be unpaid.
+const loadOrderToPay = async (req, res) => {
  const order = await Order.findById(req.params.id);
-
  if (!order) {
   res.status(404);
   throw new Error("Order Not Found");
@@ -150,89 +176,222 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
  if (order.isPaid) {
   badRequest(res, "Order is already paid");
  }
+ return order;
+};
 
- const paypalOrderId = req.body?.id;
- if (!isNonEmptyString(paypalOrderId) || paypalOrderId.length > 64) {
-  badRequest(res, "PayPal order ID is required");
+const CAPTURE_LOCK_MS = 2 * 60 * 1000;
+const lockIsFree = () => ({
+ $or: [
+  { captureStartedAt: null },
+  { captureStartedAt: { $lt: new Date(Date.now() - CAPTURE_LOCK_MS) } },
+ ],
+});
+
+const outOfStock = (res, name) => {
+ res.status(409);
+ throw new Error(
+  `Sorry, ${name ?? "an item in this order"} is no longer in stock. You have not been charged.`
+ );
+};
+
+// Take stock for every line, only where enough is left. On a short line,
+// put back what was taken and return that line; otherwise null.
+const reserveStock = async (items) => {
+ const taken = [];
+ for (const item of items) {
+  const { modifiedCount } = await Product.updateOne(
+   { _id: item.product, countInStock: { $gte: item.qty } },
+   { $inc: { countInStock: -item.qty } }
+  );
+  if (modifiedCount !== 1) {
+   await releaseStock(taken);
+   return item;
+  }
+  taken.push(item);
  }
- if (await Order.exists({ "paymentResult.id": paypalOrderId })) {
-  badRequest(res, "This payment has already been used");
+ return null;
+};
+
+const releaseStock = async (items) => {
+ for (const item of items) {
+  await Product.updateOne(
+   { _id: item.product },
+   { $inc: { countInStock: item.qty } }
+  );
  }
+};
+
+// @desc Create the PayPal order for this order's stored total
+// @route POST /api/orders/:id/paypal
+// @access Private (owner only)
+const createPayPalOrderForOrder = asyncHandler(async (req, res) => {
+ const order = await loadOrderToPay(req, res);
+
+ // Refuse early if stock has already run out (re-checked at capture).
+ const products = await Product.find({
+  _id: { $in: order.orderItems.map((i) => i.product) },
+ });
+ const stockById = new Map(products.map((p) => [p._id.toString(), p.countInStock]));
+ const short = order.orderItems.find(
+  (i) => (stockById.get(i.product.toString()) ?? 0) < i.qty
+ );
+ if (short) outOfStock(res, short.name);
 
  let paypalOrder;
  try {
-  paypalOrder = await fetchPayPalOrder(paypalOrderId);
+  paypalOrder = await createPayPalOrder({
+   amount: order.totalPrice,
+   currency: paypalConfig().currency,
+   customId: order._id.toString(),
+  });
  } catch (error) {
-  console.error(`PayPal verification failed: ${error.message}`);
+  console.error(`PayPal order creation failed: ${error.message}`);
   res.status(502);
-  throw new Error("Could not verify payment with PayPal");
+  throw new Error("Could not start the PayPal payment");
  }
 
- const problem = checkPayPalOrder(
-  paypalOrder,
-  order.totalPrice,
-  paypalConfig().currency
+ const saved = await Order.findOneAndUpdate(
+  { _id: order._id, isPaid: false, ...lockIsFree() },
+  { $set: { paypalOrderId: paypalOrder.id } }
  );
- if (problem) {
-  badRequest(res, problem);
+ if (!saved) {
+  badRequest(res, "This order is already being paid");
  }
 
- // Conditional update: only one request can flip isPaid, and the unique
- // index on paymentResult.id stops a PayPal order paying two orders.
- let updatedOrder;
+ res.status(201).json({ id: paypalOrder.id });
+});
+
+// @desc Capture the approved PayPal order, after re-checking stock
+// @route POST /api/orders/:id/paypal/capture
+// @access Private (owner only)
+const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
+ const order = await loadOrderToPay(req, res);
+ const { currency } = paypalConfig();
+
+ const paypalOrderId = order.paypalOrderId;
+ if (!paypalOrderId) {
+  badRequest(res, "Start the PayPal payment first");
+ }
+ const sentId = req.body?.paypalOrderId;
+ if (sentId !== undefined && sentId !== paypalOrderId) {
+  badRequest(res, "PayPal order does not belong to this order");
+ }
+ if (await Order.exists({ _id: { $ne: order._id }, "paymentResult.id": paypalOrderId })) {
+  badRequest(res, "This payment has already been used");
+ }
+
+ // Only one capture per order at a time.
+ const locked = await Order.findOneAndUpdate(
+  { _id: order._id, isPaid: false, paypalOrderId, ...lockIsFree() },
+  { $set: { captureStartedAt: new Date() } }
+ );
+ if (!locked) {
+  badRequest(res, "This order is already being paid");
+ }
+ const unlock = () =>
+  Order.updateOne({ _id: order._id }, { $unset: { captureStartedAt: 1 } });
+
+ let stockTaken = false;
  try {
-  updatedOrder = await Order.findOneAndUpdate(
-   { _id: order._id, isPaid: false },
-   {
-    $set: {
-     isPaid: true,
-     paidAt: new Date(),
-     paymentResult: {
-      id: paypalOrder.id,
-      status: paypalOrder.status,
-      update_time: paypalOrder.update_time,
-      email_address: paypalOrder.payer?.email_address,
-     },
-    },
-   },
-   { returnDocument: "after" }
-  );
- } catch (error) {
-  if (error.code === 11000) {
-   badRequest(res, "This payment has already been used");
-  }
-  throw error;
- }
- if (!updatedOrder) {
-  badRequest(res, "Order is already paid");
- }
+  // 1. Re-check and take stock. If it ran out, refuse: PayPal is never
+  //    asked to capture, so no money is taken.
+  const short = await reserveStock(order.orderItems);
+  if (short) outOfStock(res, short.name);
+  stockTaken = true;
 
- // Lower stock now that the order is paid. Clamp at zero; an oversell is
- // logged so it can be followed up (refund or restock).
- for (const item of updatedOrder.orderItems) {
-  const before = await Product.findOneAndUpdate(
-   { _id: item.product },
-   [
+  // 2. The approved PayPal order must match the stored total and currency.
+  let paypalOrder;
+  try {
+   paypalOrder = await fetchPayPalOrder(paypalOrderId);
+  } catch (error) {
+   console.error(`PayPal verification failed: ${error.message}`);
+   res.status(502);
+   throw new Error("Could not verify payment with PayPal");
+  }
+  const problem = checkPayPalOrder(paypalOrder, order.totalPrice, currency);
+  if (problem) badRequest(res, problem);
+
+  // 3. Capture.
+  let capture;
+  try {
+   capture = await capturePayPalOrder(paypalOrderId, `capture-${order._id}-${paypalOrderId}`);
+  } catch (error) {
+   const issue = paypalIssue(error);
+   console.error(`PayPal capture failed: ${error.message} (${issue})`);
+   if (error.response?.status === 422) {
+    res.status(422);
+    throw Object.assign(
+     new Error(
+      issue === "INSTRUMENT_DECLINED"
+       ? "Your payment method was declined. Please try another."
+       : `PayPal could not take the payment (${issue ?? "unprocessable"})`
+     ),
+     { issue }
+    );
+   }
+   res.status(502);
+   throw new Error("Could not complete the payment with PayPal");
+  }
+
+  const captureProblem = checkPayPalCapture(capture, order.totalPrice, currency);
+  if (captureProblem) {
+   console.error(
+    `REFUND NEEDED: PayPal order ${paypalOrderId} for order ${order._id} was ` +
+     `captured but does not match: ${captureProblem}`
+   );
+   badRequest(res, captureProblem);
+  }
+
+  // 4. Mark paid. Conditional, and paymentResult.id is unique.
+  let updatedOrder;
+  try {
+   updatedOrder = await Order.findOneAndUpdate(
+    { _id: order._id, isPaid: false },
     {
      $set: {
-      countInStock: {
-       $max: [0, { $subtract: ["$countInStock", item.qty] }],
+      isPaid: true,
+      paidAt: new Date(),
+      paymentResult: {
+       id: capture.id,
+       status: capture.status,
+       update_time:
+        capture.purchase_units?.[0]?.payments?.captures?.[0]?.update_time ??
+        capture.update_time,
+       email_address: capture.payer?.email_address,
       },
      },
+     $unset: { captureStartedAt: 1 },
     },
-   ],
-   { updatePipeline: true, returnDocument: "before" }
-  );
-  if (before && before.countInStock < item.qty) {
-   console.warn(
-    `Oversold product ${item.product} on order ${updatedOrder._id}: ` +
-     `${item.qty} paid, ${before.countInStock} in stock`
+    { returnDocument: "after" }
    );
+  } catch (error) {
+   if (error.code === 11000) {
+    console.error(`REFUND NEEDED: PayPal order ${paypalOrderId} already paid another order`);
+    badRequest(res, "This payment has already been used");
+   }
+   throw error;
   }
- }
+  if (!updatedOrder) {
+   badRequest(res, "Order is already paid");
+  }
 
- res.json(updatedOrder);
+  stockTaken = false; // kept: the order is paid
+  res.json(updatedOrder);
+ } finally {
+  if (stockTaken) await releaseStock(order.orderItems);
+  await unlock();
+ }
 });
+
+// @desc Retired: the browser used to report payments itself. Payments now go
+//       through POST /:id/paypal and POST /:id/paypal/capture.
+// @route PUT /api/orders/:id/pay
+// @access none
+const retiredPayRoute = (req, res) => {
+ res.status(410).json({
+  message: "This payment route has been retired; use the PayPal checkout",
+ });
+};
 
 // @desc Update order to delivered
 // @route PUT /api/orders/:id/deliver
@@ -270,9 +429,12 @@ const getOrders = asyncHandler(async (req, res) => {
 });
 
 export {
+ quoteOrder,
  addOrderItems,
  getOrderById,
- updateOrderToPaid,
+ createPayPalOrderForOrder,
+ capturePayPalOrderForOrder,
+ retiredPayRoute,
  updateOrderToDelivered,
  getMyOrders,
  getOrders,
