@@ -129,3 +129,79 @@ Commits are made as `Claude Code (Offeet) <claude-code@offeet.shop>`.
 - CSRF: `SameSite=Lax` blocks cross-site POST/PUT/DELETE, but sibling subdomains count as same-site. An `Origin` check, or a CSRF token, would close that.
 - Refunds for the "captured but mismatched" case (logged only), and a PayPal webhook to reconcile captures whose response was lost.
 - Stock is not held between "Place Order" and payment, so an item can sell out in between. The customer is then refused at capture, without being charged.
+
+---
+
+# E2a: Offeet's store as a reusable product (branch `e2a-store`)
+
+Goal: one codebase that runs Offeet's own store and any client's store, with only settings changed. No redesign (that is E2b).
+
+## 1. Origin check (first)
+- Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api` must carry an `Origin` header, or failing that a `Referer`, whose origin is in the allowed list. Otherwise it gets a 403. `Origin: null` is refused. A missing header is refused too, so API scripts must send an allowed `Origin`.
+- The allowed list comes from settings (`ALLOWED_ORIGINS`, comma-separated; editable by an admin). Outside production it defaults to `http://localhost:3000,http://localhost:5000`. In production the server refuses to start without the list.
+- An admin cannot save a list that leaves out the origin they are saving from, so they cannot lock themselves out.
+- Why: client sites share `offeet.shop`, so a sibling subdomain counts as same-site, and `SameSite=Lax` alone would let it send our cookie.
+
+## 2. Settings (one store, many clients)
+- One `Setting` document holds what an admin changes. Anything not set there falls back to `.env`.
+  - Store: name, tagline, logo URL, primary and navbar colours (hex only).
+  - Contact links: WhatsApp, email, Instagram, Facebook, TikTok, website.
+  - Money: display currency, charge currency, exchange rate.
+  - Pricing: tax rate, shipping price, free-shipping threshold.
+  - Access and payment: allowed origins; PayPal and manual payment on or off (at least one stays on).
+  - Texts: manual-payment instructions, and the service follow-up note.
+- `GET /api/settings` is public (allowed origins are left out). `GET` and `PUT /api/settings/admin` are admin-only. Every field is validated.
+- The settings are cached in memory and the cache is cleared on save (one server process; several would need a shared cache).
+- Nothing iBreeCrafts-specific is left in the code: the name, logo, titles, footer and keywords all come from settings. The iBreeCrafts logo files are removed, and with no logo set the header shows the store name.
+
+## 3. Product types
+- `type`: `physical` (shipping and stock, as now), `digital`, `service` or `external`. Stock is checked and taken for physical lines only.
+- `isPublished`: drafts are visible to admins only; the public lists and product pages give a 404, and drafts cannot be quoted or ordered. Products with no flag (existing data) count as published. A product an admin creates starts as a draft.
+- **External**: `externalUrl` (https only) and `externalLabel` (for example "Etsy"). There is no cart button, only "Buy on …", and quote and order creation refuse it.
+- **Digital**: the file goes to `PRIVATE_UPLOAD_DIR` (default `private/`), which is never served statically. Admins upload with `POST /api/upload/digital`; other extensions are refused, and the size cap is `DIGITAL_MAX_MB`. Digital lines are qty 1.
+  - The owner of a **paid** order asks `POST /api/orders/:id/items/:itemId/download` for a link. The link is a JWT (audience `download`; order, line and user; `DOWNLOAD_LINK_TTL_SECONDS`, default 300).
+  - `GET /api/downloads/:token` needs that link **and** the same logged-in user. It re-checks that the order is paid, logs a `DownloadLog` entry (user, order, product, IP, user agent), and sends the file as an attachment.
+- **Service**: no shipping. Once paid, the order page shows the product's own note, or else the store's follow-up note (how and when we'll be in touch).
+
+## 4. Checkout details
+- The quote says `requiresShipping` (true if any line is physical). The details step (still `/shipping`) asks for a shipping address only in that case. Otherwise it asks for name, email and WhatsApp number, which are stored on the order as `contact`.
+
+## 5. Money
+- Prices are stored and shown in the display currency (default `AED`). PayPal charges in the charge currency (default `USD`) at a fixed rate (default `3.6725` AED per USD; it must be 1 when the two currencies match).
+- The server works in whole cents throughout: `charge = round(totalCents / rate)`. The quote returns `{ currency, totalPrice, charge: { currency, amount, rate } }`, which is exactly what PayPal will be asked for.
+- At creation the order stores its currency, charge currency, rate and charge total, so a later change of rate does not change an existing order. PayPal create and capture use these stored values. Orders from before E2a count as their total in `PAYPAL_CURRENCY` at rate 1.
+- Prices are shown AED first, then the charge amount ("AED 249.00 · USD 67.80 via PayPal").
+
+## 6. Manual payment: "WhatsApp or bank transfer"
+- `paymentMethod: "Manual"`. The order is placed, and the order page shows the instructions from settings plus a WhatsApp link (`wa.me/<number>` with the order ID filled in).
+- Only an admin can mark it paid: `POST /api/orders/:id/mark-paid { note }`. That takes stock for physical lines (409 if short) and records who marked it and the note.
+- The PayPal routes refuse orders that are not PayPal orders. Digital files unlock only once paid, by either method.
+- Order creation refuses a payment method that is switched off.
+
+## 7. Telegram alerts
+- A message on every new order and every paid order, if `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are both set (otherwise skipped). It is sent after the response and never fails the request. `TELEGRAM_API_URL` can be overridden for tests.
+
+## 8. Reviews
+- Only a user with a **paid** order containing that product may review it. The product page gets a `canReview` flag, so the form shows only when it would work.
+
+## 9. Seeder and first admin
+- `npm run seed:demo`: a demo set with every product type, marked `isDemo: true` and named `[Demo] …`, which it replaces on each run. Demo users are added only outside production.
+- `npm run seed:offeet`: Offeet's services as unpublished drafts, upserted by name. They are portfolio website AED 99, business website AED 249, Google Maps listing AED 199, WhatsApp automation AED 399 and YouTube thumbnail AED 25.
+- `npm run seed:reset` wipes the database (outside production only).
+- Users are never seeded in production. `npm run create-admin -- --name … --email …` reads the password from a hidden prompt (or stdin) and refuses if an admin already exists.
+
+## 10. Frontend
+- Settings drive the name, logo, colours (a small injected stylesheet), titles, footer contact links, currency formatting and payment options. There is a new admin Settings screen.
+- The product page, cart, details, payment, place-order and order screens follow the product types and payment methods above. The admin product edit screen gains type, published, external link, digital file and service note.
+- The admin screens and the PayPal code are lazy-loaded (`React.lazy`).
+
+## 11. Tests
+- Backend:
+  - other origins (and none) refused, allowed ones accepted;
+  - a digital link refused before payment, for another user, and after expiry; a download is logged;
+  - a manual order marked paid only by an admin;
+  - a review without a paid order refused;
+  - the quote converts AED to USD correctly;
+  - changing settings changes the store name and currency;
+  - drafts hidden; Telegram alerts sent to a mock.
+- Playwright: the E1 smoke flow at 390 and 1280 px, plus a digital purchase paid by the manual method. The buyer places it, an admin marks it paid, and the buyer downloads the file.
