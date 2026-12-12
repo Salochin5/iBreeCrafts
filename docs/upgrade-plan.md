@@ -62,3 +62,62 @@ supported versions. The frontend is left alone except where an API change forces
 
 ## Note: Mongoose 9 instead of 8
 Every Mongoose 8 release pins MongoDB driver `~6.20`. npm audit flags every driver below 7.8 as critical (GHSA-qmhq-mh7j-xr7c, SRV redirect) and flags 6.20 as high (GHSA-77w5-j825-v4qm). Mongoose 9 uses driver 7.9, so it was chosen (agreed on 2026-12-13) to meet the 0 high/critical target.
+
+---
+
+# Frontend upgrade plan (branch `e1-frontend`)
+
+Goal: bring the 2021 Create React App frontend up to date on the E0 backend. Same screens and URLs, no redesign.
+Commits are made as `Claude Code (Offeet) <claude-code@offeet.shop>`.
+
+## 1. Toolchain and state
+- Vite replaces `react-scripts`. `index.html` moves to `frontend/`, files with JSX become `.jsx`, and the build still writes to `frontend/build` so the server path stays the same. The dev server proxies `/api` and `/uploads` to `:5000`.
+- React 19, React Router 7 (`react-router`), React Bootstrap 2. `react-router-bootstrap` goes: links use `as={Link}`.
+- Redux Toolkit: one RTK Query `apiSlice`, with products, users and orders endpoints injected into it, plus a small `cartSlice`. The hand-written `actions/`, `constants/` and `reducers/` are deleted.
+- React 19 drops `defaultProps` on function components, so they become default parameters. `Form.File` becomes `Form.Control type="file"`, and `as="select"` becomes `Form.Select`.
+- Every screen renders `<Meta>` with React 19's built-in `<title>`/`<meta>` (no `react-helmet`). The static title and description move out of `index.html`, so they are not duplicated.
+- Font Awesome is bundled from npm instead of the cdnjs link, so the page needs no third-party CSS and the CSP drops cdnjs.
+
+## 2. Login in an httpOnly cookie
+- Login, register and profile update set a `jwt` cookie: `httpOnly`, `SameSite=Lax`, `Secure` when `NODE_ENV=production`, 30 days, `path=/`. The response body has no token.
+- `POST /api/users/logout` clears the cookie. It works without a valid login, so a stale cookie can always be cleared.
+- `protect` reads only the cookie (`cookie-parser`). The `Authorization: Bearer` header is no longer used.
+- `GET /api/users/session` returns `{ user }`, or `{ user: null }` when logged out (200 in both cases, so a logged-out visit logs no browser console error). The frontend learns who is logged in only from this endpoint.
+- Nothing auth-related is stored in localStorage. The cart, shipping address and payment method stay there, as before.
+- Protected routes (`/shipping`, `/payment`, `/placeorder`, `/profile`, `/order/:id`) and `/admin/*` routes wait for the session, then redirect to `/login?redirect=…` if needed. The redirect target must be a local path.
+
+## 3. Server totals at checkout
+- The pricing code moves out of `addOrderItems` into one `priceOrder()` function. `POST /api/orders` and the new `POST /api/orders/quote` both use it.
+- `POST /api/orders/quote` takes `{ orderItems: [{ product, qty }] }` and returns priced lines (with `lineTotal`) plus `itemsPrice`, `shippingPrice`, `taxPrice` and `totalPrice`. It refuses bad input exactly as order creation does. It is public, because the cart page (which needs no login) uses it for its subtotal.
+- `PlaceOrderScreen` and `CartScreen` show the quote. The order page shows the stored order's totals and each line's `lineTotal`, a virtual worked out on the server. The browser does formatting only, no arithmetic.
+- The order is placed from the cart as `{ product, qty }` lines. The cart is cleared once the order is created.
+
+## 4. PayPal on the server
+- `@paypal/react-paypal-js` replaces `react-paypal-button-v2`. `GET /api/config/paypal` returns `{ clientId, currency }`.
+- `POST /api/orders/:id/paypal`, owner only and order not yet paid: checks stock, creates a PayPal order (intent `CAPTURE`) for the stored `totalPrice` and currency, with `custom_id` set to the order ID, stores its ID on the order (`paypalOrderId`) and returns `{ id }`.
+- `POST /api/orders/:id/paypal/capture`, owner only:
+  1. Refuse if the order is already paid, has no PayPal order, or the PayPal ID sent by the browser differs from the stored one.
+  2. Refuse if that PayPal ID already paid another order (ID used once; the unique index stays).
+  3. Take a short capture lock on the order (conditional update), so two capture calls at once cannot both go ahead.
+  4. Re-check and reserve stock atomically (`countInStock >= qty`, then decrement) for every line. If any line is short, undo the reservations and refuse with 409. **PayPal capture is never called, so no money is taken.**
+  5. Fetch the PayPal order: it must be `APPROVED`, with exactly one purchase unit whose amount and currency equal the stored order. Otherwise release the stock and refuse.
+  6. Capture (with a `PayPal-Request-Id`, so a retry is idempotent). The result must be `COMPLETED`, with the captured amount and currency matching. If the capture fails, release the stock. If money was captured but the result does not match, log it for a refund.
+  7. Mark the order paid with a conditional update (`isPaid: false`) and release the lock.
+- Stock is now taken at capture (reserved before money moves) rather than after it, so the clamp-and-log oversell path from E0 goes.
+- `PUT /api/orders/:id/pay` (browser-reported payment) now refuses with 410 Gone.
+
+## 5. Dependencies
+- Removed: `react-scripts`, `react-paypal-button-v2`, `react-helmet`, `redux`, `redux-thunk`, `redux-devtools-extension`, `react-router-bootstrap`, `react-capitalize` (unused), `web-vitals`, `axios` (RTK Query uses `fetch`), the CRA testing-library packages, and `bootstrap` (the Bootswatch CSS is bundled in `src`).
+- Target: frontend `npm audit` with 0 high or critical findings.
+
+## 6. Tests
+- Backend (`node --test`): the quote (matches order creation, ignores sent prices, refuses bad input); cookie login, register and logout (cookie flags, no token in the body, `protect` reads the cookie); capture against a mock PayPal (stock gone means 409 and no capture call; owner only; amount and currency mismatch refused; ID used once; double capture refused; old `/pay` refuses). The E0 tests move from bearer tokens to cookies.
+- Frontend: `vite build` with no warnings, plus ESLint (react-hooks rules).
+- Playwright smoke at 390 px and 1280 px: home, product, cart, shipping, place order (ends at the PayPal button), and admin product list. It runs against the production build served by Express, with an in-memory MongoDB seeded from `backend/data`. The PayPal SDK script is stubbed in the browser, so there is no network call to PayPal. The test fails on any console error. Screenshots go to `docs/e1-screens/`.
+- Each test run is capped at 10 minutes.
+
+## Left for E2 (not done here)
+- The redesign.
+- CSRF: `SameSite=Lax` blocks cross-site POST/PUT/DELETE, but sibling subdomains count as same-site. An `Origin` check, or a CSRF token, would close that.
+- Refunds for the "captured but mismatched" case (logged only), and a PayPal webhook to reconcile captures whose response was lost.
+- Stock is not held between "Place Order" and payment, so an item can sell out in between. The customer is then refused at capture, without being charged.
