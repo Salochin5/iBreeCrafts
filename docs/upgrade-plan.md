@@ -76,7 +76,8 @@ Commits are made as `Claude Code (Offeet) <claude-code@offeet.shop>`.
 - Redux Toolkit: one RTK Query `apiSlice`, with products, users and orders endpoints injected into it, plus a small `cartSlice`. The hand-written `actions/`, `constants/` and `reducers/` are deleted.
 - React 19 drops `defaultProps` on function components, so they become default parameters. `Form.File` becomes `Form.Control type="file"`, and `as="select"` becomes `Form.Select`.
 - Every screen renders `<Meta>` with React 19's built-in `<title>`/`<meta>` (no `react-helmet`). The static title and description move out of `index.html`, so they are not duplicated.
-- Font Awesome is bundled from npm instead of the cdnjs link, so the page needs no third-party CSS and the CSP drops cdnjs.
+- Font Awesome (v6, which still accepts the v5 class names) is bundled from npm instead of the cdnjs link, so the page needs no third-party CSS and the CSP drops cdnjs.
+- The Bootswatch theme's Google Fonts `@import` (Nunito) was blocked by E0's CSP, so the font never loaded in production. Nunito is now bundled from `@fontsource/nunito`, and the `@import` is gone.
 
 ## 2. Login in an httpOnly cookie
 - Login, register and profile update set a `jwt` cookie: `httpOnly`, `SameSite=Lax`, `Secure` when `NODE_ENV=production`, 30 days, `path=/`. The response body has no token.
@@ -93,7 +94,7 @@ Commits are made as `Claude Code (Offeet) <claude-code@offeet.shop>`.
 - The order is placed from the cart as `{ product, qty }` lines. The cart is cleared once the order is created.
 
 ## 4. PayPal on the server
-- `@paypal/react-paypal-js` replaces `react-paypal-button-v2`. `GET /api/config/paypal` returns `{ clientId, currency }`.
+- `@paypal/react-paypal-js` (v10) replaces `react-paypal-button-v2`. It uses the package's JS SDK v5 API (`PayPalScriptProvider`/`PayPalButtons`): that needs only the client ID, not a server-issued client token. A declined card (`INSTRUMENT_DECLINED`) restarts the buttons. `GET /api/config/paypal` returns `{ clientId, currency }`.
 - `POST /api/orders/:id/paypal`, owner only and order not yet paid: checks stock, creates a PayPal order (intent `CAPTURE`) for the stored `totalPrice` and currency, with `custom_id` set to the order ID, stores its ID on the order (`paypalOrderId`) and returns `{ id }`.
 - `POST /api/orders/:id/paypal/capture`, owner only:
   1. Refuse if the order is already paid, has no PayPal order, or the PayPal ID sent by the browser differs from the stored one.
@@ -116,8 +117,15 @@ Commits are made as `Claude Code (Offeet) <claude-code@offeet.shop>`.
 - Playwright smoke at 390 px and 1280 px: home, product, cart, shipping, place order (ends at the PayPal button), and admin product list. It runs against the production build served by Express, with an in-memory MongoDB seeded from `backend/data`. The PayPal SDK script is stubbed in the browser, so there is no network call to PayPal. The test fails on any console error. Screenshots go to `docs/e1-screens/`.
 - Each test run is capped at 10 minutes.
 
+## Bugs fixed on the way
+- Cart: `/cart/:id?qty=2` added the item, and the redirect to `/cart` then re-added it with qty 1. The Playwright test caught it.
+- Logout cleared the cache while the order page was still mounted, so it refetched and got a 401. The page now navigates away first.
+- Old bugs in the rewritten screens: the shipping postal code started as the country; `order.DeliveredAt` crashed the profile once an order was delivered; the product list read the delete state as the create state; ID columns showed `undefined`; the user-edit password fields did nothing; the review form could post rating `0` (a rating and comment are now required).
+
 ## Left for E2 (not done here)
-- The redesign.
+- The redesign. At 390 px the admin tables scroll sideways (Bootstrap's responsive table, as before).
+- Move to PayPal JS SDK v6 (`@paypal/react-paypal-js/sdk-v6`, which needs a server-issued client token), then test against the real sandbox. Here the server side is tested against a mock and the browser side against a stubbed SDK.
+- The JS bundle is 492 kB (155 kB gzip), just under Vite's 500 kB warning. Lazy-load the admin screens and the PayPal code before adding more.
 - CSRF: `SameSite=Lax` blocks cross-site POST/PUT/DELETE, but sibling subdomains count as same-site. An `Origin` check, or a CSRF token, would close that.
 - Refunds for the "captured but mismatched" case (logged only), and a PayPal webhook to reconcile captures whose response was lost.
 - Stock is not held between "Place Order" and payment, so an item can sell out in between. The customer is then refused at capture, without being charged.

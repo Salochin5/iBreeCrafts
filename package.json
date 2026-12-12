@@ -7,12 +7,13 @@
  "scripts": {
   "start": "node backend/server",
   "server": "node --watch backend/server",
-  "client": "npm start --prefix frontend",
+  "client": "npm run dev --prefix frontend",
   "dev": "concurrently \"npm run server\" \"npm run client\"",
-  "build": "npm ci --prefix frontend && INLINE_RUNTIME_CHUNK=false npm run build --prefix frontend",
+  "build": "npm ci --prefix frontend --include=dev && npm run build --prefix frontend",
   "test": "node --test --test-timeout=600000 --test-concurrency=1 \"backend/tests/**/*.test.js\"",
   "data:import": "node backend/seeder",
-  "data:destroy": "node backend/seeder -d"
+  "data:destroy": "node backend/seeder -d",
+  "test:e2e": "npm run test:e2e --prefix frontend"
  },
  "author": "Salochin",
  "license": "MIT",

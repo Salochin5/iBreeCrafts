@@ -1,0 +1,74 @@
+import { apiSlice } from "./apiSlice";
+
+const orderTags = (id) => [
+ { type: "Order", id },
+ { type: "Order", id: "LIST" },
+ { type: "Order", id: "MINE" },
+];
+
+export const ordersApi = apiSlice.injectEndpoints({
+ endpoints: (builder) => ({
+  // Server-side prices for a cart: [{ product, qty }]. Nothing is saved.
+  getQuote: builder.query({
+   query: (orderItems) => ({
+    url: "/api/orders/quote",
+    method: "POST",
+    body: { orderItems },
+   }),
+   providesTags: ["Quote"],
+   keepUnusedDataFor: 30,
+  }),
+  createOrder: builder.mutation({
+   query: (body) => ({ url: "/api/orders", method: "POST", body }),
+   invalidatesTags: [{ type: "Order", id: "MINE" }, { type: "Order", id: "LIST" }],
+  }),
+  getOrderDetails: builder.query({
+   query: (id) => `/api/orders/${id}`,
+   providesTags: (result, error, id) => [{ type: "Order", id }],
+  }),
+  getMyOrders: builder.query({
+   query: () => "/api/orders/myorders",
+   providesTags: [{ type: "Order", id: "MINE" }],
+  }),
+  getOrders: builder.query({
+   query: () => "/api/orders",
+   providesTags: [{ type: "Order", id: "LIST" }],
+  }),
+  getPayPalConfig: builder.query({
+   query: () => "/api/config/paypal",
+  }),
+  // The server creates the PayPal order from the stored total.
+  createPayPalOrder: builder.mutation({
+   query: (orderId) => ({ url: `/api/orders/${orderId}/paypal`, method: "POST" }),
+  }),
+  // The server re-checks stock, then captures.
+  capturePayPalOrder: builder.mutation({
+   query: ({ orderId, paypalOrderId }) => ({
+    url: `/api/orders/${orderId}/paypal/capture`,
+    method: "POST",
+    body: { paypalOrderId },
+   }),
+   invalidatesTags: (result, error, { orderId }) => [
+    ...orderTags(orderId),
+    { type: "Product", id: "LIST" },
+    "Quote",
+   ],
+  }),
+  deliverOrder: builder.mutation({
+   query: (orderId) => ({ url: `/api/orders/${orderId}/deliver`, method: "PUT" }),
+   invalidatesTags: (result, error, orderId) => orderTags(orderId),
+  }),
+ }),
+});
+
+export const {
+ useGetQuoteQuery,
+ useCreateOrderMutation,
+ useGetOrderDetailsQuery,
+ useGetMyOrdersQuery,
+ useGetOrdersQuery,
+ useGetPayPalConfigQuery,
+ useCreatePayPalOrderMutation,
+ useCapturePayPalOrderMutation,
+ useDeliverOrderMutation,
+} = ordersApi;
