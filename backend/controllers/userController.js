@@ -2,13 +2,22 @@ import asyncHandler from "express-async-handler";
 import generateToken from "../utils/generateToken.js";
 import User from "../models/userModel.js";
 
+const normalizeEmail = (email) =>
+ typeof email === "string" ? email.trim().toLowerCase() : null;
+
+const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
+
 // @desc Auth user & get token
 // @route POST /api/users/login
 // @access Public
 const authUser = asyncHandler(async (req, res) => {
- const { email, password } = req.body;
+ const { password } = req.body ?? {};
+ const email = normalizeEmail(req.body?.email);
 
- const user = await User.findOne({ email });
+ const user =
+  email && typeof password === "string"
+   ? await User.findOne({ email }).select("+password")
+   : null;
 
  if (user && (await user.matchPassword(password))) {
   res.json({
@@ -28,7 +37,13 @@ const authUser = asyncHandler(async (req, res) => {
 // @route POST /api/users
 // @access Public
 const registerUser = asyncHandler(async (req, res) => {
- const { name, email, password } = req.body;
+ const { name, password } = req.body ?? {};
+ const email = normalizeEmail(req.body?.email);
+
+ if (!isNonEmptyString(name) || !email || !isNonEmptyString(password)) {
+  res.status(400);
+  throw new Error("Name, email and password are required");
+ }
 
  const userExists = await User.findOne({ email });
 
@@ -57,6 +72,13 @@ const registerUser = asyncHandler(async (req, res) => {
  }
 });
 
+const applyNameEmailPassword = (user, body) => {
+ if (isNonEmptyString(body.name)) user.name = body.name;
+ const email = normalizeEmail(body.email);
+ if (email) user.email = email;
+ if (isNonEmptyString(body.password)) user.password = body.password;
+};
+
 // @desc GET user Profile
 // @route GET /api/user/profile
 // @access Private
@@ -83,11 +105,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
  const user = await User.findById(req.user._id);
 
  if (user) {
-  user.name = req.body.name || user.name;
-  user.email = req.body.email || user.email;
-  if (req.body.password) {
-   user.password = req.body.password;
-  }
+  applyNameEmailPassword(user, req.body ?? {});
 
   const updatedUser = await user.save();
 
@@ -119,7 +137,7 @@ const deleteUser = asyncHandler(async (req, res) => {
  const user = await User.findById(req.params.id);
 
  if (user) {
-  await user.remove();
+  await user.deleteOne();
   res.json({ message: "User Deleted" });
  } else {
   res.status(404);
@@ -131,7 +149,7 @@ const deleteUser = asyncHandler(async (req, res) => {
 // @route GET /api/users/:id
 // @access Private/Admin
 const getUserById = asyncHandler(async (req, res) => {
- const user = await User.findById(req.params.id).select("-password");
+ const user = await User.findById(req.params.id);
 
  if (user) {
   res.json(user);
@@ -148,11 +166,10 @@ const updateUser = asyncHandler(async (req, res) => {
  const user = await User.findById(req.params.id);
 
  if (user) {
-  user.name = req.body.name || user.name;
-  user.email = req.body.email || user.email;
-  user.isAdmin = req.body.isAdmin || user.isAdmin;
-  if (req.body.password) {
-   user.password = req.body.password;
+  applyNameEmailPassword(user, req.body ?? {});
+  // Explicit boolean check so an admin can also remove admin rights.
+  if (typeof req.body?.isAdmin === "boolean") {
+   user.isAdmin = req.body.isAdmin;
   }
 
   const updatedUser = await user.save();

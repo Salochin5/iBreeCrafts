@@ -1,20 +1,25 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
-const userSchema = mongoose.Schema(
+const userSchema = new mongoose.Schema(
  {
   name: {
    type: String,
    required: true,
+   trim: true,
   },
   email: {
    type: String,
    required: true,
    unique: true,
+   lowercase: true,
+   trim: true,
   },
   password: {
    type: String,
    required: true,
+   // Never loaded unless a query asks for it with .select("+password").
+   select: false,
   },
   isAdmin: {
    type: Boolean,
@@ -24,16 +29,25 @@ const userSchema = mongoose.Schema(
  },
  {
   timestamps: true,
+  toJSON: {
+   transform(doc, ret) {
+    delete ret.password;
+    return ret;
+   },
+  },
  }
 );
 
 userSchema.methods.matchPassword = async function (enteredPassword) {
- return await bcrypt.compare(enteredPassword, this.password);
+ if (typeof enteredPassword !== "string" || !this.password) return false;
+ return bcrypt.compare(enteredPassword, this.password);
 };
 
-userSchema.pre("save", async function (next) {
+// Mongoose 9 pre hooks take no next(): return early so an unchanged
+// (already hashed) password is never hashed a second time.
+userSchema.pre("save", async function () {
  if (!this.isModified("password")) {
-  next();
+  return;
  }
 
  const salt = await bcrypt.genSalt(10);

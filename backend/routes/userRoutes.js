@@ -11,9 +11,10 @@ import {
  updateUser,
 } from "../controllers/userController.js";
 import { protect, admin } from "../middleware/authMiddleware.js";
+import { loginLimiter, registerLimiter } from "../middleware/rateLimit.js";
 
-router.route("/").post(registerUser).get(protect, admin, getUsers);
-router.post("/login", authUser);
+router.route("/").post(registerLimiter, registerUser).get(protect, admin, getUsers);
+router.post("/login", loginLimiter, authUser);
 router
  .route("/profile")
  .get(protect, getUserProfile)

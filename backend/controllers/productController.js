@@ -1,17 +1,23 @@
 import asyncHandler from "express-async-handler";
 import Product from "../models/productModel.js";
 
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // @desc Fetch all products
 // @route GET /api/products
 // @access Public
 const getProducts = asyncHandler(async (req, res) => {
  const pageSize = 12;
- const page = Number(req.query.pageNumber) || 1;
+ const pageNumber = Number(req.query.pageNumber);
+ const page = Number.isInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
 
- const keyword = req.query.keyword
+ // Escape the keyword so it is matched literally, not run as a regex.
+ const rawKeyword =
+  typeof req.query.keyword === "string" ? req.query.keyword.slice(0, 100) : "";
+ const keyword = rawKeyword
   ? {
      name: {
-      $regex: req.query.keyword,
+      $regex: escapeRegex(rawKeyword),
       $options: "i",
      },
     }
@@ -46,7 +52,7 @@ const deleteProduct = asyncHandler(async (req, res) => {
  const product = await Product.findById(req.params.id);
 
  if (product) {
-  await product.remove();
+  await product.deleteOne();
   res.json({ message: "Product Removed" });
  } else {
   res.status(404);
@@ -79,7 +85,7 @@ const createProduct = asyncHandler(async (req, res) => {
 // @access Private/Admin
 const updateProduct = asyncHandler(async (req, res) => {
  const { name, price, description, image, brand, category, countInStock } =
-  req.body;
+  req.body ?? {};
 
  const product = await Product.findById(req.params.id);
 
@@ -104,7 +110,7 @@ const updateProduct = asyncHandler(async (req, res) => {
 // @route POST /api/products/:id/reviews
 // @access Private
 const createProductReview = asyncHandler(async (req, res) => {
- const { rating, comment } = req.body;
+ const { rating, comment } = req.body ?? {};
 
  const product = await Product.findById(req.params.id);
 

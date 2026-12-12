@@ -2,33 +2,39 @@
  "name": "ibreecrafts",
  "version": "1.0.0",
  "description": "iBreeCrafts Shopping App.",
- "main": "server.js",
+ "main": "backend/server.js",
  "type": "module",
  "scripts": {
   "start": "node backend/server",
-  "server": "nodemon backend/server",
+  "server": "node --watch backend/server",
   "client": "npm start --prefix frontend",
   "dev": "concurrently \"npm run server\" \"npm run client\"",
+  "build": "npm ci --prefix frontend && INLINE_RUNTIME_CHUNK=false npm run build --prefix frontend",
+  "test": "node --test --test-timeout=600000 --test-concurrency=1 \"backend/tests/**/*.test.js\"",
   "data:import": "node backend/seeder",
-  "data:destroy": "node backend/seeder -d",
-  "heroku-postbuild": "NPM_CONFIG_PRODUCTION=false npm install --prefix frontend && npm run build --prefix frontend"
+  "data:destroy": "node backend/seeder -d"
  },
  "author": "Salochin",
  "license": "MIT",
  "dependencies": {
-  "axios": "^0.21.1",
-  "bcryptjs": "^2.4.3",
-  "colors": "^1.4.0",
-  "dotenv": "^10.0.0",
-  "express": "^4.17.1",
-  "express-async-handler": "^1.1.4",
-  "jsonwebtoken": "^8.5.1",
-  "mongoose": "^5.13.5",
-  "morgan": "^1.10.0",
-  "multer": "^1.4.2"
+  "axios": "^1.22.0",
+  "bcryptjs": "^3.0.3",
+  "dotenv": "^17.4.2",
+  "express": "^5.3.0",
+  "express-async-handler": "^1.2.0",
+  "express-rate-limit": "^8.7.6",
+  "helmet": "^8.3.1",
+  "jsonwebtoken": "^9.0.3",
+  "mongoose": "^9.13.4",
+  "morgan": "^1.12.1",
+  "multer": "^2.5.0"
  },
  "devDependencies": {
-  "concurrently": "^6.2.0",
-  "nodemon": "^2.0.12"
+  "concurrently": "^9.2.5",
+  "mongodb-memory-server": "^12.0.0",
+  "supertest": "^7.3.2"
+ },
+ "engines": {
+  "node": ">=26"
  }
 }
