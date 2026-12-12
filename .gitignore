@@ -27,3 +27,6 @@ yarn-error.log*
 # user uploads (keep the folder)
 /uploads/*
 !/uploads/.gitkeep
+
+# digital products (never served statically)
+/private/

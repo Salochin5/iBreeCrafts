@@ -1,14 +1,14 @@
 import dotenv from "dotenv";
 import connectDB from "./config/db.js";
 import createApp from "./app.js";
-import { pricingConfig, requireJwtSecret } from "./config/settings.js";
+import { checkEnvStoreSettings, requireJwtSecret } from "./config/settings.js";
 
 dotenv.config({ quiet: true });
 
 const start = async () => {
  // Fail fast on missing or invalid config.
  requireJwtSecret();
- pricingConfig();
+ checkEnvStoreSettings();
 
  await connectDB();
 

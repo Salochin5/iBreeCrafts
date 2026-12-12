@@ -15,6 +15,10 @@ const userFromCookie = async (req) => {
  } catch {
   return { reason: "token failed" };
  }
+ // Login tokens carry no audience; other tokens (download links) never log in.
+ if (decoded.aud !== undefined || typeof decoded.id !== "string") {
+  return { reason: "token failed" };
+ }
 
  const user = await User.findById(decoded.id);
  return user ? { user } : { reason: "user not found" };

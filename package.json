@@ -1,7 +1,7 @@
 {
- "name": "ibreecrafts",
+ "name": "offeet-store",
  "version": "1.0.0",
- "description": "iBreeCrafts Shopping App.",
+ "description": "Settings-driven online store (Offeet).",
  "main": "backend/server.js",
  "type": "module",
  "scripts": {
@@ -11,9 +11,11 @@
   "dev": "concurrently \"npm run server\" \"npm run client\"",
   "build": "npm ci --prefix frontend --include=dev && npm run build --prefix frontend",
   "test": "node --test --test-timeout=600000 --test-concurrency=1 \"backend/tests/**/*.test.js\"",
-  "data:import": "node backend/seeder",
-  "data:destroy": "node backend/seeder -d",
-  "test:e2e": "npm run test:e2e --prefix frontend"
+  "test:e2e": "npm run test:e2e --prefix frontend",
+  "seed:demo": "node backend/seeder demo",
+  "seed:offeet": "node backend/seeder offeet",
+  "seed:reset": "node backend/seeder reset",
+  "create-admin": "node backend/scripts/create-admin.js"
  },
  "author": "Salochin",
  "license": "MIT",

@@ -1,8 +1,15 @@
+import fs from "fs/promises";
+import path from "path";
 import asyncHandler from "express-async-handler";
 import mongoose from "mongoose";
 import Order from "../models/orderModel.js";
 import Product from "../models/productModel.js";
-import { pricingConfig, paypalConfig } from "../config/settings.js";
+import DownloadLog from "../models/downloadLogModel.js";
+import { privateUploadDir } from "../config/settings.js";
+import { getStoreSettings } from "../services/storeSettings.js";
+import { toCents, fromCents, convertCents, orderCharge } from "../utils/money.js";
+import { alertNewOrder, alertPaidOrder } from "../utils/telegram.js";
+import { signDownloadToken, verifyDownloadToken } from "../utils/downloadToken.js";
 import {
  createPayPalOrder,
  fetchPayPalOrder,
@@ -13,6 +20,7 @@ import {
 } from "../utils/paypal.js";
 
 const MAX_ORDER_LINES = 100;
+export const PAYMENT_METHODS = { PayPal: "paypal", Manual: "manual" };
 
 const badRequest = (res, message) => {
  res.status(400);
@@ -21,17 +29,24 @@ const badRequest = (res, message) => {
 
 const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
 
-const fromCents = (cents) => Math.round(cents) / 100;
-
 const isOwner = (order, user) => {
  const ownerId = order.user?._id ?? order.user;
  return ownerId != null && ownerId.toString() === user._id.toString();
 };
 
+const lineType = (item) => item.type ?? "physical";
+const physicalLines = (order) => order.orderItems.filter((i) => lineType(i) === "physical");
+
+// Fire and forget: an alert must never hold up or fail the response.
+const alert = (send, order, user) => {
+ const o = order.toObject ? order.toObject() : order;
+ send({ ...o, user: user ?? o.user }).catch(() => {});
+};
+
 // Price order lines from the database. Shared by order creation and the
 // quote, so both always agree. Refuses (400) bad lines; prices sent by the
-// browser are never read.
-const priceOrder = async (res, orderItems) => {
+// browser are never read. All maths is in whole cents.
+const priceOrder = async (res, orderItems, settings) => {
  if (!Array.isArray(orderItems) || orderItems.length === 0) {
   badRequest(res, "No order items");
  }
@@ -53,7 +68,10 @@ const priceOrder = async (res, orderItems) => {
   qtyByProduct.set(productId, (qtyByProduct.get(productId) ?? 0) + qty);
  }
 
- const products = await Product.find({ _id: { $in: [...qtyByProduct.keys()] } });
+ const products = await Product.find({
+  _id: { $in: [...qtyByProduct.keys()] },
+  isPublished: { $ne: false },
+ });
  const productById = new Map(products.map((p) => [p._id.toString(), p]));
 
  const lines = [];
@@ -63,10 +81,17 @@ const priceOrder = async (res, orderItems) => {
   if (!product) {
    badRequest(res, "Unknown product in order");
   }
-  if (qty > product.countInStock) {
+  const type = product.type ?? "physical";
+  if (type === "external") {
+   badRequest(res, `${product.name} is sold on ${product.externalLabel || "another site"}, not here`);
+  }
+  if (type === "digital" && qty !== 1) {
+   badRequest(res, `${product.name} is a download: one per order`);
+  }
+  if (type === "physical" && qty > product.countInStock) {
    badRequest(res, `Not enough stock for ${product.name}`);
   }
-  const priceCents = Math.round(product.price * 100);
+  const priceCents = toCents(product.price);
   itemsCents += priceCents * qty;
   lines.push({
    product: product._id,
@@ -74,24 +99,35 @@ const priceOrder = async (res, orderItems) => {
    image: product.image,
    price: fromCents(priceCents),
    qty,
+   type,
    lineTotal: fromCents(priceCents * qty),
   });
  }
 
- const { taxRate, freeShippingThreshold, shippingPrice } = pricingConfig();
+ const requiresShipping = lines.some((l) => l.type === "physical");
+ const { taxRate, freeShippingThreshold, shippingPrice } = settings;
+ const thresholdCents = toCents(freeShippingThreshold);
  const shippingCents =
-  itemsCents >= Math.round(freeShippingThreshold * 100)
+  !requiresShipping || (thresholdCents > 0 && itemsCents >= thresholdCents)
    ? 0
-   : Math.round(shippingPrice * 100);
+   : toCents(shippingPrice);
  const taxCents = Math.round(itemsCents * taxRate);
  const totalCents = itemsCents + shippingCents + taxCents;
 
  return {
   orderItems: lines,
+  requiresShipping,
+  currency: settings.displayCurrency,
   itemsPrice: fromCents(itemsCents),
   taxPrice: fromCents(taxCents),
   shippingPrice: fromCents(shippingCents),
   totalPrice: fromCents(totalCents),
+  // Exactly what PayPal will be asked for.
+  charge: {
+   currency: settings.chargeCurrency,
+   rate: settings.exchangeRate,
+   amount: fromCents(convertCents(totalCents, settings.exchangeRate)),
+  },
  };
 };
 
@@ -99,55 +135,94 @@ const priceOrder = async (res, orderItems) => {
 // @route POST /api/orders/quote
 // @access Public
 const quoteOrder = asyncHandler(async (req, res) => {
- const quote = await priceOrder(res, req.body?.orderItems);
- res.json({ ...quote, currency: paypalConfig().currency });
+ res.json(await priceOrder(res, req.body?.orderItems, await getStoreSettings()));
 });
+
+const cleanContact = (res, contact) => {
+ const name = contact?.name;
+ const email = contact?.email;
+ const whatsapp = typeof contact?.whatsapp === "string" ? contact.whatsapp.replace(/[\s()-]/g, "") : "";
+ if (!isNonEmptyString(name) || name.length > 100) badRequest(res, "Your name is required");
+ if (typeof email !== "string" || email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+  badRequest(res, "A valid email address is required");
+ }
+ if (!/^\+?\d{7,15}$/.test(whatsapp)) {
+  badRequest(res, "A WhatsApp number with country code is required, e.g. +971501234567");
+ }
+ return { name: name.trim(), email: email.trim().toLowerCase(), whatsapp };
+};
 
 // @desc Create new order. Prices always come from the database; any prices
 //       in the request body are ignored.
 // @route POST /api/orders
 // @access Private
 const addOrderItems = asyncHandler(async (req, res) => {
- const { orderItems, shippingAddress, paymentMethod } = req.body ?? {};
+ const { orderItems, shippingAddress, paymentMethod, contact } = req.body ?? {};
+ const settings = await getStoreSettings();
 
- const quote = await priceOrder(res, orderItems);
+ const quote = await priceOrder(res, orderItems, settings);
 
- if (
-  !shippingAddress ||
-  !["address", "city", "postalCode", "country"].every((k) =>
-   isNonEmptyString(shippingAddress[k])
-  )
- ) {
-  badRequest(res, "A full shipping address is required");
- }
- if (!isNonEmptyString(paymentMethod)) {
-  badRequest(res, "Payment method is required");
+ const methodKey = PAYMENT_METHODS[paymentMethod];
+ if (!methodKey || !settings.paymentMethods[methodKey]) {
+  badRequest(res, "Choose an available payment method");
  }
 
- const order = await Order.create({
-  ...quote,
-  orderItems: quote.orderItems.map(({ lineTotal, ...line }) => line),
-  user: req.user._id,
-  shippingAddress: {
+ const details = {};
+ if (quote.requiresShipping) {
+  if (
+   !shippingAddress ||
+   !["address", "city", "postalCode", "country"].every((k) =>
+    isNonEmptyString(shippingAddress[k])
+   )
+  ) {
+   badRequest(res, "A full shipping address is required");
+  }
+  details.shippingAddress = {
    address: shippingAddress.address,
    city: shippingAddress.city,
    postalCode: shippingAddress.postalCode,
    country: shippingAddress.country,
-  },
+  };
+ } else {
+  details.contact = cleanContact(res, contact);
+ }
+
+ const { charge, orderItems: lines, ...totals } = quote;
+ const order = await Order.create({
+  ...totals,
+  ...details,
+  orderItems: lines.map(({ lineTotal, ...line }) => line), // eslint-disable-line no-unused-vars
+  user: req.user._id,
   paymentMethod,
+  chargeCurrency: charge.currency,
+  exchangeRate: charge.rate,
+  chargeTotal: charge.amount,
  });
 
+ alert(alertNewOrder, order, req.user);
  res.status(201).json(order);
 });
+
+// For a paid order: what happens next for service lines.
+const afterPayment = async (order, settings) => {
+ if (!order.isPaid) return null;
+ const serviceLines = order.orderItems.filter((i) => lineType(i) === "service");
+ if (serviceLines.length === 0) return null;
+ const products = await Product.find({ _id: { $in: serviceLines.map((l) => l.product) } });
+ const noteById = new Map(products.map((p) => [p._id.toString(), p.serviceNote]));
+ return {
+  serviceNotes: serviceLines.map((l) => ({
+   name: l.name,
+   note: noteById.get(l.product.toString()) || settings.serviceFollowUp,
+  })),
+ };
+};
 
 // @desc Get order by ID
 // @route GET /api/orders/:id
 // @access Private (owner or admin)
 const getOrderById = asyncHandler(async (req, res) => {
- const order = await Order.findById(req.params.id).populate(
-  "user",
-  "name email"
- );
+ const order = await Order.findById(req.params.id).populate("user", "name email");
 
  if (!order) {
   res.status(404);
@@ -158,7 +233,9 @@ const getOrderById = asyncHandler(async (req, res) => {
   throw new Error("Not authorized to view this order");
  }
 
- res.json(order);
+ const json = order.toJSON();
+ json.afterPayment = await afterPayment(order, await getStoreSettings());
+ res.json(json);
 });
 
 // Loads the order for a payment step: it must exist, belong to the caller
@@ -187,15 +264,16 @@ const lockIsFree = () => ({
  ],
 });
 
-const outOfStock = (res, name) => {
+const outOfStock = (res, name, charged = false) => {
  res.status(409);
  throw new Error(
-  `Sorry, ${name ?? "an item in this order"} is no longer in stock. You have not been charged.`
+  `Sorry, ${name ?? "an item in this order"} is no longer in stock.` +
+   (charged ? "" : " You have not been charged.")
  );
 };
 
-// Take stock for every line, only where enough is left. On a short line,
-// put back what was taken and return that line; otherwise null.
+// Take stock for every physical line, only where enough is left. On a short
+// line, put back what was taken and return that line; otherwise null.
 const reserveStock = async (items) => {
  const taken = [];
  for (const item of items) {
@@ -214,34 +292,40 @@ const reserveStock = async (items) => {
 
 const releaseStock = async (items) => {
  for (const item of items) {
-  await Product.updateOne(
-   { _id: item.product },
-   { $inc: { countInStock: item.qty } }
-  );
+  await Product.updateOne({ _id: item.product }, { $inc: { countInStock: item.qty } });
  }
 };
 
-// @desc Create the PayPal order for this order's stored total
+const requirePayPalOrder = (res, order, settings) => {
+ if (order.paymentMethod !== "PayPal") {
+  badRequest(res, "This order is not paid with PayPal");
+ }
+ if (!settings.paymentMethods.paypal) {
+  badRequest(res, "PayPal is not available right now");
+ }
+};
+
+// @desc Create the PayPal order for this order's stored charge total
 // @route POST /api/orders/:id/paypal
 // @access Private (owner only)
 const createPayPalOrderForOrder = asyncHandler(async (req, res) => {
  const order = await loadOrderToPay(req, res);
+ const settings = await getStoreSettings();
+ requirePayPalOrder(res, order, settings);
 
  // Refuse early if stock has already run out (re-checked at capture).
- const products = await Product.find({
-  _id: { $in: order.orderItems.map((i) => i.product) },
- });
+ const physical = physicalLines(order);
+ const products = await Product.find({ _id: { $in: physical.map((i) => i.product) } });
  const stockById = new Map(products.map((p) => [p._id.toString(), p.countInStock]));
- const short = order.orderItems.find(
-  (i) => (stockById.get(i.product.toString()) ?? 0) < i.qty
- );
+ const short = physical.find((i) => (stockById.get(i.product.toString()) ?? 0) < i.qty);
  if (short) outOfStock(res, short.name);
 
+ const charge = orderCharge(order, settings.chargeCurrency);
  let paypalOrder;
  try {
   paypalOrder = await createPayPalOrder({
-   amount: order.totalPrice,
-   currency: paypalConfig().currency,
+   amount: charge.amount,
+   currency: charge.currency,
    customId: order._id.toString(),
   });
  } catch (error) {
@@ -266,7 +350,9 @@ const createPayPalOrderForOrder = asyncHandler(async (req, res) => {
 // @access Private (owner only)
 const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
  const order = await loadOrderToPay(req, res);
- const { currency } = paypalConfig();
+ const settings = await getStoreSettings();
+ requirePayPalOrder(res, order, settings);
+ const charge = orderCharge(order, settings.chargeCurrency);
 
  const paypalOrderId = order.paypalOrderId;
  if (!paypalOrderId) {
@@ -288,18 +374,18 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
  if (!locked) {
   badRequest(res, "This order is already being paid");
  }
- const unlock = () =>
-  Order.updateOne({ _id: order._id }, { $unset: { captureStartedAt: 1 } });
+ const unlock = () => Order.updateOne({ _id: order._id }, { $unset: { captureStartedAt: 1 } });
 
+ const physical = physicalLines(order);
  let stockTaken = false;
  try {
   // 1. Re-check and take stock. If it ran out, refuse: PayPal is never
   //    asked to capture, so no money is taken.
-  const short = await reserveStock(order.orderItems);
+  const short = await reserveStock(physical);
   if (short) outOfStock(res, short.name);
   stockTaken = true;
 
-  // 2. The approved PayPal order must match the stored total and currency.
+  // 2. The approved PayPal order must match the stored charge and currency.
   let paypalOrder;
   try {
    paypalOrder = await fetchPayPalOrder(paypalOrderId);
@@ -308,7 +394,7 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
    res.status(502);
    throw new Error("Could not verify payment with PayPal");
   }
-  const problem = checkPayPalOrder(paypalOrder, order.totalPrice, currency);
+  const problem = checkPayPalOrder(paypalOrder, charge.amount, charge.currency);
   if (problem) badRequest(res, problem);
 
   // 3. Capture.
@@ -333,7 +419,7 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
    throw new Error("Could not complete the payment with PayPal");
   }
 
-  const captureProblem = checkPayPalCapture(capture, order.totalPrice, currency);
+  const captureProblem = checkPayPalCapture(capture, charge.amount, charge.currency);
   if (captureProblem) {
    console.error(
     `REFUND NEEDED: PayPal order ${paypalOrderId} for order ${order._id} was ` +
@@ -353,6 +439,7 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
       paidAt: new Date(),
       paymentResult: {
        id: capture.id,
+       method: "paypal",
        status: capture.status,
        update_time:
         capture.purchase_units?.[0]?.payments?.captures?.[0]?.update_time ??
@@ -376,15 +463,64 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
   }
 
   stockTaken = false; // kept: the order is paid
+  alert(alertPaidOrder, updatedOrder, req.user);
   res.json(updatedOrder);
  } finally {
-  if (stockTaken) await releaseStock(order.orderItems);
+  if (stockTaken) await releaseStock(physical);
   await unlock();
  }
 });
 
-// @desc Retired: the browser used to report payments itself. Payments now go
-//       through POST /:id/paypal and POST /:id/paypal/capture.
+// @desc Mark a "WhatsApp or bank transfer" order paid, with a note
+// @route POST /api/orders/:id/mark-paid
+// @access Private/Admin
+const markOrderPaid = asyncHandler(async (req, res) => {
+ const order = await Order.findById(req.params.id).populate("user", "name email");
+ if (!order) {
+  res.status(404);
+  throw new Error("Order Not Found");
+ }
+ if (order.paymentMethod !== "Manual") {
+  badRequest(res, "Only WhatsApp or bank transfer orders are marked paid by hand");
+ }
+ if (order.isPaid) badRequest(res, "Order is already paid");
+ const note = req.body?.note;
+ if (!isNonEmptyString(note) || note.length > 500) {
+  badRequest(res, "Add a note (up to 500 characters), e.g. the transfer reference");
+ }
+
+ // Take stock for physical lines; if it is short, restock first.
+ const physical = physicalLines(order);
+ const short = await reserveStock(physical);
+ if (short) outOfStock(res, short.name, true);
+
+ const updatedOrder = await Order.findOneAndUpdate(
+  { _id: order._id, isPaid: false },
+  {
+   $set: {
+    isPaid: true,
+    paidAt: new Date(),
+    paymentResult: {
+     method: "manual",
+     status: "COMPLETED",
+     note: note.trim(),
+     markedBy: req.user._id,
+     update_time: new Date().toISOString(),
+    },
+   },
+  },
+  { returnDocument: "after" }
+ ).populate("user", "name email");
+ if (!updatedOrder) {
+  await releaseStock(physical);
+  badRequest(res, "Order is already paid");
+ }
+
+ alert(alertPaidOrder, updatedOrder);
+ res.json(updatedOrder);
+});
+
+// @desc Retired: the browser used to report payments itself.
 // @route PUT /api/orders/:id/pay
 // @access none
 const retiredPayRoute = (req, res) => {
@@ -392,6 +528,97 @@ const retiredPayRoute = (req, res) => {
   message: "This payment route has been retired; use the PayPal checkout",
  });
 };
+
+// ---- Digital downloads ----
+
+const forbidden = (res, message) => {
+ res.status(403);
+ throw new Error(message);
+};
+
+// The paid order, digital line and product behind a download, for this user.
+const loadDownload = async (res, { orderId, itemId, user }) => {
+ if (!mongoose.isValidObjectId(orderId) || !mongoose.isValidObjectId(itemId)) {
+  res.status(404);
+  throw new Error("Download not found");
+ }
+ const order = await Order.findById(orderId);
+ if (!order) {
+  res.status(404);
+  throw new Error("Download not found");
+ }
+ if (!isOwner(order, user)) forbidden(res, "Only the buyer can download this file");
+ if (!order.isPaid) forbidden(res, "The download is available once the order is paid");
+
+ const item = order.orderItems.id(itemId);
+ if (!item || lineType(item) !== "digital") {
+  res.status(404);
+  throw new Error("Download not found");
+ }
+ const product = await Product.findById(item.product);
+ if (!product?.digitalFile?.storedName) {
+  res.status(410);
+  throw new Error("This file is no longer available. Please contact us.");
+ }
+ return { order, item, product };
+};
+
+// @desc A short-lived signed link to download a digital line of a paid order
+// @route POST /api/orders/:id/items/:itemId/download
+// @access Private (buyer only)
+const createDownloadLink = asyncHandler(async (req, res) => {
+ const { order, item } = await loadDownload(res, {
+  orderId: req.params.id,
+  itemId: req.params.itemId,
+  user: req.user,
+ });
+ const token = signDownloadToken({ orderId: order._id, itemId: item._id, userId: req.user._id });
+ res.status(201).json({ url: `/api/downloads/${token}` });
+});
+
+// @desc Download a file through a signed link (same logged-in buyer only)
+// @route GET /api/downloads/:token
+// @access Private (buyer only)
+const downloadFile = asyncHandler(async (req, res) => {
+ let claims;
+ try {
+  claims = verifyDownloadToken(req.params.token);
+ } catch {
+  forbidden(res, "This download link has expired or is not valid. Open your order to get a new one.");
+ }
+ if (claims.userId !== req.user._id.toString()) {
+  forbidden(res, "Only the buyer can download this file");
+ }
+
+ const { order, item, product } = await loadDownload(res, {
+  orderId: claims.orderId,
+  itemId: claims.itemId,
+  user: req.user,
+ });
+
+ const dir = path.resolve(privateUploadDir());
+ const filePath = path.resolve(dir, product.digitalFile.storedName);
+ if (path.dirname(filePath) !== dir) forbidden(res, "Download not found");
+ try {
+  await fs.access(filePath);
+ } catch {
+  res.status(410);
+  throw new Error("This file is no longer available. Please contact us.");
+ }
+
+ await DownloadLog.create({
+  user: req.user._id,
+  order: order._id,
+  product: product._id,
+  orderItem: item._id,
+  fileName: product.digitalFile.originalName,
+  ip: req.ip,
+  userAgent: req.get("user-agent")?.slice(0, 300),
+ });
+
+ res.set("Cache-Control", "private, no-store");
+ res.download(filePath, product.digitalFile.originalName || "download");
+});
 
 // @desc Update order to delivered
 // @route PUT /api/orders/:id/deliver
@@ -424,7 +651,7 @@ const getMyOrders = asyncHandler(async (req, res) => {
 // @route GET /api/orders
 // @access Private/Admin
 const getOrders = asyncHandler(async (req, res) => {
- const orders = await Order.find({}).populate("user", "id name");
+ const orders = await Order.find({}).populate("user", "id name").sort({ createdAt: -1 });
  res.json(orders);
 });
 
@@ -434,7 +661,10 @@ export {
  getOrderById,
  createPayPalOrderForOrder,
  capturePayPalOrderForOrder,
+ markOrderPaid,
  retiredPayRoute,
+ createDownloadLink,
+ downloadFile,
  updateOrderToDelivered,
  getMyOrders,
  getOrders,
