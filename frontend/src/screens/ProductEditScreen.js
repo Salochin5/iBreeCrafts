@@ -26,6 +26,8 @@ const ProductEditScreen = ({ match, history }) => {
  const productDetails = useSelector((state) => state.productDetails);
  const { loading, error, product } = productDetails;
 
+ const { userInfo } = useSelector((state) => state.userLogin);
+
  const productUpdate = useSelector((state) => state.productUpdate);
  const {
   loading: loadingUpdate,
@@ -62,6 +64,7 @@ const ProductEditScreen = ({ match, history }) => {
    const config = {
     headers: {
      "Content-Type": "multipart/form-data",
+     Authorization: `Bearer ${userInfo.token}`,
     },
    };
 

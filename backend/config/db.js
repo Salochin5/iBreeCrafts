@@ -1,18 +1,10 @@
 import mongoose from "mongoose";
 
-const connectDB = async () => {
- try {
-  const conn = await mongoose.connect(process.env.MONGO_URI, {
-   useUnifiedTopology: true,
-   useNewUrlParser: true,
-   useCreateIndex: true,
-  });
-
-  console.log(`MongoDB Connected: ${conn.connection.host}`.cyan.underline);
- } catch (error) {
-  console.error(`Error: ${error.message}`.red.underline.bold);
-  process.exit(1);
- }
+const connectDB = async (uri = process.env.MONGO_URI) => {
+ if (!uri) throw new Error("MONGO_URI is not set");
+ const conn = await mongoose.connect(uri);
+ console.log(`MongoDB Connected: ${conn.connection.host}`);
+ return conn;
 };
 
 export default connectDB;
