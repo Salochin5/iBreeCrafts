@@ -2,31 +2,38 @@ import jwt from "jsonwebtoken";
 import asyncHandler from "express-async-handler";
 import User from "../models/userModel.js";
 import { requireJwtSecret } from "../config/settings.js";
+import { AUTH_COOKIE } from "../utils/authCookie.js";
 
-const protect = asyncHandler(async (req, res, next) => {
- const header = req.headers.authorization;
- if (!header || !header.startsWith("Bearer ")) {
-  res.status(401);
-  throw new Error("Not authorized, no token");
- }
+// The user named by the auth cookie, or null if there is no valid login.
+const userFromCookie = async (req) => {
+ const token = req.cookies?.[AUTH_COOKIE];
+ if (typeof token !== "string" || token === "") return { reason: "no token" };
 
  let decoded;
  try {
-  decoded = jwt.verify(header.slice(7), requireJwtSecret(), {
-   algorithms: ["HS256"],
-  });
+  decoded = jwt.verify(token, requireJwtSecret(), { algorithms: ["HS256"] });
  } catch {
-  res.status(401);
-  throw new Error("Not authorized, token failed");
+  return { reason: "token failed" };
  }
 
  const user = await User.findById(decoded.id);
+ return user ? { user } : { reason: "user not found" };
+};
+
+const protect = asyncHandler(async (req, res, next) => {
+ const { user, reason } = await userFromCookie(req);
  if (!user) {
   res.status(401);
-  throw new Error("Not authorized, user not found");
+  throw new Error(`Not authorized, ${reason}`);
  }
-
  req.user = user;
+ next();
+});
+
+// Sets req.user when logged in, and carries on either way.
+const optionalAuth = asyncHandler(async (req, res, next) => {
+ const { user } = await userFromCookie(req);
+ req.user = user ?? null;
  next();
 });
 
@@ -38,4 +45,4 @@ const admin = (req, res, next) => {
  throw new Error("Not Authorized as Admin");
 };
 
-export { protect, admin };
+export { protect, optionalAuth, admin };
