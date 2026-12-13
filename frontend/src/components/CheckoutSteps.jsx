@@ -20,7 +20,7 @@ const CheckoutSteps = ({ step1, step2, step3, step4 }) => {
     Sign In
    </Step>
    <Step enabled={step2} to='/shipping'>
-    Shipping
+    Details
    </Step>
    <Step enabled={step3} to='/payment'>
     Payment

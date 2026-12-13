@@ -2,12 +2,14 @@ import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router";
 import { Navbar, Nav, Container, NavDropdown } from "react-bootstrap";
 import SearchBox from "./SearchBox";
+import useStore from "../hooks/useStore";
 import { forgetLogin, useGetSessionQuery, useLogoutMutation } from "../slices/usersApi";
 
 const Header = () => {
  const dispatch = useDispatch();
  const navigate = useNavigate();
  const { data: userInfo } = useGetSessionQuery();
+ const { storeName, logoUrl } = useStore();
  const [logout] = useLogoutMutation();
 
  const logoutHandler = async () => {
@@ -26,7 +28,11 @@ const Header = () => {
    <Navbar bg='dark' variant='dark' expand='lg' collapseOnSelect>
     <Container>
      <Navbar.Brand as={Link} to='/'>
-      <img src='/logo.png' alt='iBreeCrafts' className='logo' />
+      {logoUrl ? (
+       <img src={logoUrl} alt={storeName} className='logo' />
+      ) : (
+       <span className='store-name'>{storeName}</span>
+      )}
      </Navbar.Brand>
      <Navbar.Toggle aria-controls='basic-navbar-nav' />
      <Navbar.Collapse id='basic-navbar-nav'>
@@ -57,6 +63,9 @@ const Header = () => {
          </NavDropdown.Item>
          <NavDropdown.Item as={Link} to='/admin/orderlist'>
           Orders
+         </NavDropdown.Item>
+         <NavDropdown.Item as={Link} to='/admin/settings'>
+          Settings
          </NavDropdown.Item>
         </NavDropdown>
        )}

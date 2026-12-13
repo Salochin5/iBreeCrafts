@@ -1,6 +1,15 @@
 // Display only: every amount shown comes from the server already worked out.
-export const formatPrice = (amount) =>
- amount == null || Number.isNaN(Number(amount)) ? "" : `$${Number(amount).toFixed(2)}`;
+export const formatPrice = (amount, currency = "") =>
+ amount == null || Number.isNaN(Number(amount))
+  ? ""
+  : `${currency ? `${currency} ` : ""}${Number(amount).toFixed(2)}`;
+
+export const PAYMENT_LABELS = {
+ PayPal: "PayPal or card",
+ Manual: "WhatsApp or bank transfer",
+};
+
+export const paymentLabel = (method) => PAYMENT_LABELS[method] ?? method;
 
 export const errorMessage = (error) =>
  error?.data?.message || error?.error || error?.message || "Something went wrong";
@@ -10,3 +19,9 @@ export const safeRedirect = (value) => {
  if (!value) return "/";
  return `/${String(value).replace(/^[/\\]+/, "")}`;
 };
+
+// wa.me link for a WhatsApp number (digits only), with an optional message.
+export const whatsappLink = (number, text) =>
+ number
+  ? `https://wa.me/${String(number).replace(/\D/g, "")}${text ? `?text=${encodeURIComponent(text)}` : ""}`
+  : "";

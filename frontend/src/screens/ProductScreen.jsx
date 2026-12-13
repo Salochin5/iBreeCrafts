@@ -7,7 +7,83 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { useGetProductDetailsQuery, useCreateReviewMutation } from "../slices/productsApi";
 import { useGetSessionQuery } from "../slices/usersApi";
-import { errorMessage } from "../utils/format";
+import { errorMessage, formatPrice } from "../utils/format";
+import useStore from "../hooks/useStore";
+
+const TYPE_NOTES = {
+ digital: "Instant download once paid",
+ service: "A service: nothing is shipped",
+};
+
+// The right-hand box: add to cart, or a link out for external products.
+const BuyBox = ({ product, qty, setQty, currency, onAdd }) => {
+ const type = product.type ?? "physical";
+ const physical = type === "physical";
+ const available = !physical || product.countInStock > 0;
+ const maxQty = physical ? product.countInStock : type === "service" ? 10 : 1;
+ return (
+  <Card>
+   <ListGroup variant='flush'>
+    <ListGroup.Item>
+     <Row>
+      <Col>Price:</Col>
+      <Col>
+       <strong>{formatPrice(product.price, currency)}</strong>
+      </Col>
+     </Row>
+    </ListGroup.Item>
+    {type === "external" ? (
+     <ListGroup.Item>
+      <Button
+       as='a'
+       href={product.externalUrl}
+       target='_blank'
+       rel='noopener noreferrer'
+       className='btn-block my-2'
+      >
+       Buy on {product.externalLabel || "the seller's site"}{" "}
+       <i className='fas fa-external-link-alt'></i>
+      </Button>
+     </ListGroup.Item>
+    ) : (
+     <>
+      <ListGroup.Item>
+       <Row>
+        <Col>Status:</Col>
+        <Col>{physical ? (available ? "In Stock" : "Out Of Stock") : TYPE_NOTES[type]}</Col>
+       </Row>
+      </ListGroup.Item>
+      {available && maxQty > 1 && (
+       <ListGroup.Item>
+        <Row>
+         <Col>Qty</Col>
+         <Col>
+          <Form.Select
+           aria-label='Quantity'
+           value={qty}
+           onChange={(e) => setQty(Number(e.target.value))}
+          >
+           {[...Array(maxQty).keys()].map((x) => (
+            <option key={x + 1} value={x + 1}>
+             {x + 1}
+            </option>
+           ))}
+          </Form.Select>
+         </Col>
+        </Row>
+       </ListGroup.Item>
+      )}
+      <ListGroup.Item>
+       <Button onClick={onAdd} className='btn-block my-2' type='button' disabled={!available}>
+        Add To Cart
+       </Button>
+      </ListGroup.Item>
+     </>
+    )}
+   </ListGroup>
+  </Card>
+ );
+};
 
 const ProductScreen = () => {
  const { id: productId } = useParams();
@@ -19,6 +95,7 @@ const ProductScreen = () => {
 
  const { data: product, isLoading, error } = useGetProductDetailsQuery(productId);
  const { data: userInfo } = useGetSessionQuery();
+ const { displayCurrency } = useStore();
  const [createReview, { error: errorProductReview, isLoading: loadingReview }] =
   useCreateReviewMutation();
 
@@ -62,61 +139,18 @@ const ProductScreen = () => {
         <ListGroup.Item>
          <Rating value={product.rating} text={`${product.numReviews} reviews`} />
         </ListGroup.Item>
-        <ListGroup.Item>Price: ${product.price}</ListGroup.Item>
+        <ListGroup.Item>Price: {formatPrice(product.price, displayCurrency)}</ListGroup.Item>
         <ListGroup.Item>Description: {product.description}</ListGroup.Item>
        </ListGroup>
       </Col>
       <Col md={3}>
-       <Card>
-        <ListGroup variant='flush'>
-         <ListGroup.Item>
-          <Row>
-           <Col>Price:</Col>
-           <Col>
-            <strong>{product.price}</strong>
-           </Col>
-          </Row>
-         </ListGroup.Item>
-         <ListGroup.Item>
-          <Row>
-           <Col>Status:</Col>
-           <Col>{product.countInStock > 0 ? "In Stock" : "Out Of Stock"}</Col>
-          </Row>
-         </ListGroup.Item>
-
-         {product.countInStock > 0 && (
-          <ListGroup.Item>
-           <Row>
-            <Col>Qty</Col>
-            <Col>
-             <Form.Select
-              aria-label='Quantity'
-              value={qty}
-              onChange={(e) => setQty(Number(e.target.value))}
-             >
-              {[...Array(product.countInStock).keys()].map((x) => (
-               <option key={x + 1} value={x + 1}>
-                {x + 1}
-               </option>
-              ))}
-             </Form.Select>
-            </Col>
-           </Row>
-          </ListGroup.Item>
-         )}
-
-         <ListGroup.Item>
-          <Button
-           onClick={addToCartHandler}
-           className='btn-block my-2'
-           type='button'
-           disabled={product.countInStock === 0}
-          >
-           Add To Cart
-          </Button>
-         </ListGroup.Item>
-        </ListGroup>
-       </Card>
+       <BuyBox
+        product={product}
+        qty={qty}
+        setQty={setQty}
+        currency={displayCurrency}
+        onAdd={addToCartHandler}
+       />
       </Col>
      </Row>
      <Row>
@@ -137,7 +171,9 @@ const ProductScreen = () => {
          {errorProductReview && (
           <Message variant='danger'>{errorMessage(errorProductReview)}</Message>
          )}
-         {userInfo ? (
+         {userInfo && !product.canReview ? (
+          <Message>Only customers who have bought and paid for this product can review it.</Message>
+         ) : userInfo ? (
           <Form onSubmit={submitHandler}>
            <Form.Group controlId='rating'>
             <Form.Label>Rating</Form.Label>

@@ -14,6 +14,13 @@ import {
 import { useGetProductDetailsQuery } from "../slices/productsApi";
 import { useGetQuoteQuery } from "../slices/ordersApi";
 import { errorMessage, formatPrice } from "../utils/format";
+import useStore from "../hooks/useStore";
+
+// Physical: up to the stock. Services: up to 10. Downloads: one.
+const maxQty = (item) => {
+ const type = item.type ?? "physical";
+ return type === "physical" ? item.countInStock : type === "service" ? 10 : 1;
+};
 
 const CartScreen = () => {
  const { id: productId } = useParams();
@@ -23,6 +30,7 @@ const CartScreen = () => {
  const dispatch = useDispatch();
 
  const { cartItems } = useSelector((state) => state.cart);
+ const { displayCurrency } = useStore();
  const lines = useSelector(selectOrderLines);
 
  // /cart/:id?qty=n adds the product, then settles on /cart.
@@ -37,8 +45,9 @@ const CartScreen = () => {
     name: product.name,
     image: product.image,
     price: product.price,
+    type: product.type ?? "physical",
     countInStock: product.countInStock,
-    qty,
+    qty: product.type === "digital" ? 1 : qty,
    })
   );
   navigate("/cart", { replace: true });
@@ -59,7 +68,7 @@ const CartScreen = () => {
 
  return (
   <Row>
-   <Meta title='Shopping Cart | iBreeCrafts' />
+   <Meta title='Shopping Cart' />
    <Col md={8}>
     <h1>Shopping Cart</h1>
     {cartItems.length === 0 ? (
@@ -77,21 +86,25 @@ const CartScreen = () => {
          <Col md={3}>
           <Link to={`/product/${item.product}`}>{item.name}</Link>
          </Col>
-         <Col md={2}>${item.price}</Col>
+         <Col md={2}>{formatPrice(item.price, displayCurrency)}</Col>
          <Col md={2}>
-          <Form.Select
-           aria-label={`Quantity of ${item.name}`}
-           value={item.qty}
-           onChange={(e) =>
-            dispatch(setCartQty({ product: item.product, qty: Number(e.target.value) }))
-           }
-          >
-           {[...Array(Math.max(item.countInStock, item.qty)).keys()].map((x) => (
-            <option key={x + 1} value={x + 1}>
-             {x + 1}
-            </option>
-           ))}
-          </Form.Select>
+          {maxQty(item) > 1 ? (
+           <Form.Select
+            aria-label={`Quantity of ${item.name}`}
+            value={item.qty}
+            onChange={(e) =>
+             dispatch(setCartQty({ product: item.product, qty: Number(e.target.value) }))
+            }
+           >
+            {[...Array(Math.max(maxQty(item), item.qty)).keys()].map((x) => (
+             <option key={x + 1} value={x + 1}>
+              {x + 1}
+             </option>
+            ))}
+           </Form.Select>
+          ) : (
+           <span>Qty {item.qty}</span>
+          )}
          </Col>
          <Col md={2}>
           <Button
@@ -116,13 +129,13 @@ const CartScreen = () => {
       <ListGroup.Item>
        <h2>Subtotal ({itemCount}) items</h2>
        {cartItems.length === 0 ? (
-        formatPrice(0)
+        formatPrice(0, displayCurrency)
        ) : quoting && !quote ? (
         <Loader />
        ) : quoteError ? (
         <Message variant='danger'>{errorMessage(quoteError)}</Message>
        ) : (
-        <span data-testid='cart-subtotal'>{formatPrice(quote?.itemsPrice)}</span>
+        <span data-testid='cart-subtotal'>{formatPrice(quote?.itemsPrice, quote?.currency)}</span>
        )}
       </ListGroup.Item>
       <ListGroup.Item>

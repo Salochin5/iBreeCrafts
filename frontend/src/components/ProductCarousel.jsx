@@ -4,10 +4,12 @@ import Loader from "./Loader";
 import Message from "./Message";
 import Rating from "./Rating";
 import { useGetTopProductsQuery } from "../slices/productsApi";
-import { errorMessage } from "../utils/format";
+import { errorMessage, formatPrice } from "../utils/format";
+import useStore from "../hooks/useStore";
 
 const ProductCarousel = () => {
  const { data: products, isLoading, error } = useGetTopProductsQuery();
+ const { displayCurrency } = useStore();
 
  return isLoading ? (
   <Loader />
@@ -27,7 +29,7 @@ const ProductCarousel = () => {
       <Carousel.Caption className='carousel-caption'>
        <h2>{product.name}</h2>
        <Rating value={product.rating} text={`${product.numReviews} reviews`} />
-       <h2>(${product.price})</h2>
+       <h2>({formatPrice(product.price, displayCurrency)})</h2>
       </Carousel.Caption>
      </Link>
     </Carousel.Item>

@@ -97,7 +97,7 @@ const ProfileScreen = () => {
 
  return (
   <Row>
-   <Meta title='Profile | iBreeCrafts' />
+   <Meta title='Profile' />
    <Col md={3}>
     <h2>USER PROFILE</h2>
     {isLoading ? (
@@ -131,7 +131,7 @@ const ProfileScreen = () => {
         <tr key={order._id}>
          <td>{order._id}</td>
          <td>{order.createdAt.substring(0, 10)}</td>
-         <td>{formatPrice(order.totalPrice)}</td>
+         <td>{formatPrice(order.totalPrice, order.currency)}</td>
          <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
          <td>{order.isDelivered ? order.deliveredAt.substring(0, 10) : <NotYet />}</td>
          <td>

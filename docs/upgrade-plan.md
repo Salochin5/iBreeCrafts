@@ -170,7 +170,7 @@ Goal: one codebase that runs Offeet's own store and any client's store, with onl
 - Prices are stored and shown in the display currency (default `AED`). PayPal charges in the charge currency (default `USD`) at a fixed rate (default `3.6725` AED per USD; it must be 1 when the two currencies match).
 - The server works in whole cents throughout: `charge = round(totalCents / rate)`. The quote returns `{ currency, totalPrice, charge: { currency, amount, rate } }`, which is exactly what PayPal will be asked for.
 - At creation the order stores its currency, charge currency, rate and charge total, so a later change of rate does not change an existing order. PayPal create and capture use these stored values. Orders from before E2a count as their total in `PAYPAL_CURRENCY` at rate 1.
-- Prices are shown AED first, then the charge amount ("AED 249.00 · USD 67.80 via PayPal").
+- Prices are shown in the display currency with its code ("AED 249.00"). At place order, and on a PayPal order's page, the AED totals come first and then the exact charge ("PayPal charges USD 67.80 (1 USD = 3.6725 AED)"). The browser never converts; the USD figure is the server's.
 
 ## 6. Manual payment: "WhatsApp or bank transfer"
 - `paymentMethod: "Manual"`. The order is placed, and the order page shows the instructions from settings plus a WhatsApp link (`wa.me/<number>` with the order ID filled in).
@@ -205,3 +205,15 @@ Goal: one codebase that runs Offeet's own store and any client's store, with onl
   - changing settings changes the store name and currency;
   - drafts hidden; Telegram alerts sent to a mock.
 - Playwright: the E1 smoke flow at 390 and 1280 px, plus a digital purchase paid by the manual method. The buyer places it, an admin marks it paid, and the buyer downloads the file.
+
+## As built: notes and what is left
+- Checked by mutation: removing the paid check on downloads, the admin check on mark-paid, or the origin check each makes a test fail.
+- Fixed on the way: with React Router 7, `navigate()` runs as a transition, so clearing the cart after placing an order showed the empty-cart redirect first. Place order now redirects from its own render once the order exists.
+- The seeder and `create-admin` were run against a throwaway database in production mode: no users seeded, admin refused twice, reset refused.
+- The entry bundle went from 491.7 kB to 480.4 kB (gzip 154.7 to 152.1) despite the new features; admin screens and PayPal load on demand.
+- Left for later:
+  - Changing the display currency does not convert existing product prices; re-enter them.
+  - The settings cache is per process (fine for one server).
+  - `favicon.ico` is still the old one; replace it per store (not yet a setting).
+  - Demo product images are placeholders.
+  - E2b: the redesign.

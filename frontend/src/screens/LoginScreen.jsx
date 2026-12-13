@@ -32,7 +32,7 @@ const LoginScreen = () => {
 
  return (
   <FormContainer>
-   <Meta title='Sign In | iBreeCrafts' />
+   <Meta title='Sign In' />
    <h1>SIGN IN</h1>
    {error && <Message variant='danger'>{errorMessage(error)}</Message>}
    {isLoading && <Loader />}

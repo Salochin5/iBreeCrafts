@@ -9,13 +9,16 @@ import {
  useCreateProductMutation,
  useDeleteProductMutation,
 } from "../slices/productsApi";
-import { errorMessage } from "../utils/format";
+import { errorMessage, formatPrice } from "../utils/format";
+import useStore from "../hooks/useStore";
 
 const ProductListScreen = () => {
  const { pageNumber = 1 } = useParams();
  const navigate = useNavigate();
 
- const { data, isLoading, error } = useGetProductsQuery({ pageNumber });
+ // Admins see drafts too.
+ const { data, isLoading, error } = useGetProductsQuery({ pageNumber, drafts: true });
+ const { displayCurrency } = useStore();
  const [deleteProduct, { isLoading: loadingDelete, error: errorDelete }] =
   useDeleteProductMutation();
  const [createProduct, { isLoading: loadingCreate, error: errorCreate }] =
@@ -38,7 +41,7 @@ const ProductListScreen = () => {
 
  return (
   <>
-   <Meta title='Products | iBreeCrafts Admin' />
+   <Meta title='Admin: Products' />
    <Row className='align-items-center'>
     <Col>
      <h1>PRODUCTS</h1>
@@ -65,6 +68,8 @@ const ProductListScreen = () => {
         <th>ID</th>
         <th>NAME</th>
         <th>PRICE</th>
+        <th>TYPE</th>
+        <th>STATUS</th>
         <th>CATEGORY</th>
         <th>BRAND</th>
         <th></th>
@@ -75,7 +80,15 @@ const ProductListScreen = () => {
         <tr key={product._id}>
          <td>{product._id}</td>
          <td>{product.name}</td>
-         <td>${product.price}</td>
+         <td>{formatPrice(product.price, displayCurrency)}</td>
+         <td>{product.type ?? "physical"}</td>
+         <td>
+          {product.isPublished === false ? (
+           <span className='badge bg-secondary'>Draft</span>
+          ) : (
+           <span className='badge bg-success'>Published</span>
+          )}
+         </td>
          <td>{product.category}</td>
          <td>{product.brand}</td>
          <td>
