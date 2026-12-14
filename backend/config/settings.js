@@ -34,6 +34,26 @@ export const telegramConfig = () => ({
  chatId: process.env.TELEGRAM_CHAT_ID || "",
 });
 
+// Emails to buyers, through an email API (no SMTP): EMAIL_PROVIDER is
+// "resend" or "brevo". Off until the key and sender are set.
+export const EMAIL_PROVIDERS = {
+ resend: "https://api.resend.com",
+ brevo: "https://api.brevo.com",
+};
+export const emailConfig = () => {
+ const provider = (process.env.EMAIL_PROVIDER || "").toLowerCase();
+ return {
+  provider,
+  apiUrl: (process.env.EMAIL_API_URL || EMAIL_PROVIDERS[provider] || "").replace(/\/+$/, ""),
+  apiKey: process.env.EMAIL_API_KEY || "",
+  // "Duka Ya Majuu <orders@dukayamajuu.com>"; the domain must be verified
+  // with the provider.
+  from: process.env.EMAIL_FROM || "",
+  // Links in emails point here, e.g. https://dukayamajuu.com
+  publicUrl: (process.env.PUBLIC_URL || "").replace(/\/+$/, ""),
+ };
+};
+
 // M-Pesa (Safaricom Daraja, Lipa na M-Pesa Online / STK Push). Server only.
 // Callbacks reach /api/mpesa/callback/<MPESA_CALLBACK_SECRET> on MPESA_CALLBACK_URL.
 export const mpesaConfig = () => {

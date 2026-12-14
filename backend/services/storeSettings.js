@@ -1,6 +1,7 @@
 import Setting from "../models/settingModel.js";
 import { envStoreSettings, validateStoreSettings } from "../config/settings.js";
 import { mpesaReady } from "../utils/mpesa.js";
+import { emailReady } from "../utils/email.js";
 
 const KEY = "store";
 const TTL_MS = 30 * 1000;
@@ -54,4 +55,4 @@ export const publicStoreSettings = (s) => {
 };
 
 /** Settings for the admin page, with whether the server has M-Pesa keys. */
-export const adminStoreSettings = (s) => ({ ...s, mpesaConfigured: mpesaReady() });
+export const adminStoreSettings = (s) => ({ ...s, mpesaConfigured: mpesaReady(), emailConfigured: emailReady() });

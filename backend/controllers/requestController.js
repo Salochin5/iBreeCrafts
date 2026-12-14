@@ -4,6 +4,7 @@ import Order from "../models/orderModel.js";
 import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
 import { toCents, fromCents, convertCents } from "../utils/money.js";
 import { alertNewOrder, sendTelegram } from "../utils/telegram.js";
+import { emailOrderPlaced, emailRequestQuoted, emailRequestDeclined } from "../services/customerEmails.js";
 import { alert, badRequest, cleanAddress, isOwner, PAYMENT_METHODS } from "./orderController.js";
 
 const MAX_OPEN_PER_USER = 20;
@@ -163,6 +164,7 @@ export const quoteRequest = asyncHandler(async (req, res) => {
   { returnDocument: "after" }
  ).populate("user", "name email");
  if (!updated) badRequest(res, "This request changed meanwhile; reload it");
+ emailRequestQuoted(updated._id);
  res.json(json(updated));
 });
 
@@ -179,6 +181,7 @@ export const declineRequest = asyncHandler(async (req, res) => {
   { returnDocument: "after" }
  ).populate("user", "name email");
  if (!updated) badRequest(res, `This request is ${request.status}`);
+ emailRequestDeclined(updated._id);
  res.json(json(updated));
 });
 
@@ -259,5 +262,6 @@ export const orderRequest = asyncHandler(async (req, res) => {
  }
  await ProductRequest.updateOne({ _id: request._id }, { $set: { order: order._id } });
  alert(alertNewOrder, order, req.user);
+ emailOrderPlaced(order._id);
  res.status(201).json(order);
 });

@@ -14,6 +14,7 @@ import {
  mpesaAmount,
  failureMessage,
 } from "../utils/mpesa.js";
+import { emailOrderPaid } from "../services/customerEmails.js";
 import {
  alert,
  badRequest,
@@ -134,6 +135,7 @@ const confirmPaid = async (order, request, { receipt, phone }) => {
   sendTelegram(`⚠️ ${note}`).catch(() => {});
  }
  alert(alertPaidOrder, updated);
+ emailOrderPaid(updated._id);
  return updated;
 };
 

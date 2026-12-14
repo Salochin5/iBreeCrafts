@@ -271,6 +271,13 @@ const SettingsForm = ({ settings }) => {
       />
      </Form.Group>
 
+     <h2 className='mt-3'>Emails to buyers</h2>
+     <p className='mb-3' data-testid='email-status'>
+      {settings.emailConfigured
+       ? "On. Buyers get an email when they order, when they pay, at each delivery step, and when you price or decline a request. Replies go to your contact email."
+       : "Off. To send buyers emails about their orders, add an email provider's key and your sender address on the server (the EMAIL_ values in .env)."}
+     </p>
+
      <h2>Security</h2>
      <Form.Group controlId='allowedOrigins' className='mb-2'>
       <Form.Label>Allowed origins</Form.Label>
