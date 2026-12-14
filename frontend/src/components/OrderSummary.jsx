@@ -3,19 +3,30 @@ import { Row, Col, ListGroup, Image } from "react-bootstrap";
 import { formatPrice } from "../utils/format";
 
 // Amounts here are always the server's (quote or stored order): display only.
-export const SummaryRow = ({ label, value, testId }) => (
+export const SummaryRow = ({ label, value, currency, testId }) => (
  <ListGroup.Item>
   <Row>
    <Col>{label}</Col>
-   <Col data-testid={testId}>{formatPrice(value)}</Col>
+   <Col data-testid={testId}>{formatPrice(value, currency)}</Col>
   </Row>
  </ListGroup.Item>
 );
 
-export const OrderLines = ({ lines }) => (
+// The PayPal charge, when it is in another currency than the prices.
+export const ChargeRow = ({ currency, amount, rate, displayCurrency }) =>
+ currency && currency !== displayCurrency ? (
+  <ListGroup.Item className='small text-muted'>
+   PayPal charges{" "}
+   <strong data-testid='charge-total'>{formatPrice(amount, currency)}</strong>
+   <br />
+   (1 {currency} = {rate} {displayCurrency})
+  </ListGroup.Item>
+ ) : null;
+
+export const OrderLines = ({ lines, currency, renderExtra }) => (
  <ListGroup variant='flush'>
   {lines.map((item) => (
-   <ListGroup.Item key={item.product}>
+   <ListGroup.Item key={item._id ?? item.product}>
     <Row>
      <Col md={1}>
       <Image src={item.image} alt={item.name} fluid rounded />
@@ -24,10 +35,37 @@ export const OrderLines = ({ lines }) => (
       <Link to={`/product/${item.product}`}>{item.name}</Link>
      </Col>
      <Col md={4}>
-      {item.qty} X {formatPrice(item.price)} = {formatPrice(item.lineTotal)}
+      {item.qty} X {formatPrice(item.price, currency)} = {formatPrice(item.lineTotal, currency)}
+      {renderExtra?.(item)}
      </Col>
     </Row>
    </ListGroup.Item>
   ))}
  </ListGroup>
 );
+
+// Where the order goes: an address if anything ships, else contact details.
+export const DetailsBlock = ({ requiresShipping, shippingAddress, contact }) =>
+ requiresShipping ? (
+  <>
+   <h2>SHIPPING</h2>
+   <p>
+    <strong>ADDRESS : </strong>
+    {shippingAddress?.address}, {shippingAddress?.city}, {shippingAddress?.postalCode},{" "}
+    {shippingAddress?.country}
+   </p>
+  </>
+ ) : (
+  <>
+   <h2>YOUR DETAILS</h2>
+   <p className='mb-1'>
+    <strong>NAME : </strong> {contact?.name}
+   </p>
+   <p className='mb-1'>
+    <strong>EMAIL : </strong> {contact?.email}
+   </p>
+   <p>
+    <strong>WHATSAPP : </strong> {contact?.whatsapp}
+   </p>
+  </>
+ );

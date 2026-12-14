@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCREENS = path.resolve(
  path.dirname(fileURLToPath(import.meta.url)),
- "../../docs/e1-screens"
+ "../../docs/e2a-screens"
 );
 
 // Stands in for https://www.paypal.com/sdk/js: renders a placeholder button
@@ -33,17 +34,11 @@ window.paypal = {
 };
 `;
 
-const money = (n) => `$${n.toFixed(2)}`;
+const ORIGIN = "http://localhost:5055";
+const money = (n, currency = "AED") => `${currency} ${n.toFixed(2)}`;
 
-test("shop smoke: home, product, cart, shipping, place order, admin", async ({
- page,
- context,
- request,
-}, testInfo) => {
- const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
-
+// Fails the test on any console error or failed request (checked at the end).
+const watch = (page) => {
  const consoleErrors = [];
  page.on("console", (msg) => {
   if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -54,6 +49,40 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  page.on("response", (res) => {
   if (res.status() >= 400) badResponses.push(`${res.status()} ${res.request().method()} ${res.url()}`);
  });
+ return () => {
+  expect(badResponses, `failed requests:\n${badResponses.join("\n")}`).toEqual([]);
+  expect(consoleErrors, `console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
+ };
+};
+
+const signIn = async (page, email) => {
+ await page.getByLabel("Email Address").fill(email);
+ await page.getByLabel("Password").fill("123456");
+ await page.getByRole("button", { name: "SIGN IN" }).click();
+};
+
+// Opens the collapsed navbar on narrow screens.
+const openNav = async (page) => {
+ const toggle = page.getByRole("button", { name: "Toggle navigation" });
+ if (await toggle.isVisible()) await toggle.click();
+};
+
+const logout = async (page, name) => {
+ await openNav(page);
+ await page.getByRole("button", { name }).click();
+ await page.getByRole("button", { name: "Logout" }).click();
+ await expect(page).toHaveURL(/\/login$/);
+};
+
+test("shop smoke: home, product, cart, shipping, place order, admin", async ({
+ page,
+ context,
+ request,
+}, testInfo) => {
+ const width = testInfo.project.name;
+ const shot = (name) =>
+  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ const check = watch(page);
 
  let paypalSdkRequests = 0;
  await page.route(/^https:\/\/www\.(sandbox\.)?paypal\.com\/sdk\/js/, (route) => {
@@ -61,18 +90,16 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
   return route.fulfill({ contentType: "application/javascript", body: PAYPAL_STUB });
  });
 
- // Opens the collapsed navbar on narrow screens.
- const openNav = async () => {
-  const toggle = page.getByRole("button", { name: "Toggle navigation" });
-  if (await toggle.isVisible()) await toggle.click();
- };
-
  // ---- Home ----
  await page.goto("/");
- await expect(page).toHaveTitle("Welcome to iBreeCrafts");
+ // Name and currency come from the store settings (.env here).
+ await expect(page).toHaveTitle("Demo Store");
  await expect(page.getByRole("heading", { name: "Latest Products" })).toBeVisible();
+ // The demo set: 6 physical, 1 digital, 1 service, 1 external. Offeet's
+ // five unpublished drafts are not shown.
  const cards = page.locator(".card");
- await expect(cards).toHaveCount(6);
+ await expect(cards).toHaveCount(9);
+ await expect(cards.first()).toContainText("AED");
  await expect(page.locator(".carousel")).toBeVisible();
  await page.waitForLoadState("networkidle");
  await shot("1-home");
@@ -82,7 +109,7 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  const productName = (await firstCard.locator(".card-title").innerText()).trim();
  await firstCard.locator(".card-title").click();
  await expect(page.getByRole("heading", { name: productName, level: 2 })).toBeVisible();
- await expect(page).toHaveTitle(productName);
+ await expect(page).toHaveTitle(`${productName} | Demo Store`);
  const productId = page.url().split("/product/")[1];
  const product = await (await request.get(`/api/products/${productId}`)).json();
  await page.getByLabel("Quantity").selectOption("2");
@@ -95,18 +122,21 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  const quote = await (
   await request.post("/api/orders/quote", {
    data: { orderItems: [{ product: productId, qty: 2 }] },
+   headers: { Origin: ORIGIN },
   })
  ).json();
  expect(quote.itemsPrice).toBeCloseTo(product.price * 2, 2);
+ expect(quote.currency).toBe("AED");
+ // What PayPal will charge: AED total / 3.6725, rounded to cents.
+ expect(quote.charge.currency).toBe("USD");
+ expect(quote.charge.amount).toBe(Math.round((quote.totalPrice * 100) / 3.6725) / 100);
  await expect(page.getByTestId("cart-subtotal")).toHaveText(money(quote.itemsPrice));
  await shot("3-cart");
 
  // ---- Sign in (cookie), then shipping ----
  await page.getByRole("button", { name: "Proceed To Checkout" }).click();
  await expect(page).toHaveURL(/\/login\?redirect=shipping$/);
- await page.getByLabel("Email Address").fill("john@example.com");
- await page.getByLabel("Password").fill("123456");
- await page.getByRole("button", { name: "SIGN IN" }).click();
+ await signIn(page, "john@example.com");
  await expect(page).toHaveURL(/\/shipping$/);
 
  const jwt = (await context.cookies()).find((c) => c.name === "jwt");
@@ -117,32 +147,37 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  // Nothing auth-related in localStorage, and page scripts cannot read the cookie.
  const storage = await page.evaluate(() => ({ ...localStorage }));
  for (const key of Object.keys(storage)) {
-  expect(["cartItems", "shippingAddress", "paymentMethod"]).toContain(key);
+  expect(["cartItems", "shippingAddress", "contactDetails", "paymentMethod"]).toContain(key);
  }
  expect(JSON.stringify(storage)).not.toContain(jwt.value);
  expect(await page.evaluate(() => document.cookie)).not.toContain("jwt");
 
- await page.getByLabel("Address").fill("1 Bead Lane");
- await page.getByLabel("City").fill("Lagos");
- await page.getByLabel("Postal Code").fill("100001");
- await page.getByLabel("Country").fill("Nigeria");
+ await expect(page.getByRole("heading", { name: "Shipping" })).toBeVisible();
+ await page.getByLabel("Address").fill("1 Market Street");
+ await page.getByLabel("City").fill("Dubai");
+ await page.getByLabel("Postal Code").fill("00000");
+ await page.getByLabel("Country").fill("United Arab Emirates");
  await shot("4-shipping");
  await page.getByRole("button", { name: "Continue" }).click();
 
  // ---- Payment method, then place order: the totals are the server's ----
  await expect(page).toHaveURL(/\/payment$/);
+ await page.getByLabel("PayPal or card").check();
  await page.getByRole("button", { name: "Continue" }).click();
  await expect(page).toHaveURL(/\/placeorder$/);
  await expect(page.getByTestId("total-price")).toHaveText(money(quote.totalPrice));
  await expect(page.getByTestId("items-price")).toHaveText(money(quote.itemsPrice));
  await expect(page.getByTestId("shipping-price")).toHaveText(money(quote.shippingPrice));
  await expect(page.getByTestId("tax-price")).toHaveText(money(quote.taxPrice));
+ // Both currencies, AED first, then exactly what PayPal will charge.
+ await expect(page.getByTestId("charge-total")).toHaveText(money(quote.charge.amount, "USD"));
  await shot("5-placeorder");
 
  await page.getByRole("button", { name: "Place Order" }).click();
  await expect(page).toHaveURL(/\/order\/[0-9a-f]{24}$/);
  await expect(page.getByTestId("total-price")).toHaveText(money(quote.totalPrice));
- // Stop at the PayPal button.
+ await expect(page.getByTestId("charge-total")).toHaveText(money(quote.charge.amount, "USD"));
+ // Stop at the PayPal button (its code loads only now).
  await expect(page.getByTestId("paypal-button")).toBeVisible();
  expect(paypalSdkRequests).toBe(1);
  expect(
@@ -151,27 +186,118 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  await shot("6-order-paypal");
 
  // ---- Log out: the cookie is cleared ----
- await openNav();
- await page.getByRole("button", { name: "John Doe" }).click();
- await page.getByRole("button", { name: "Logout" }).click();
- await expect(page).toHaveURL(/\/login$/);
+ await logout(page, "John Doe");
  expect((await context.cookies()).find((c) => c.name === "jwt")).toBeUndefined();
- await openNav();
+ await openNav(page);
  await expect(page.getByRole("link", { name: "Sign In" })).toBeVisible();
 
  // ---- Admin product list ----
  await page.goto("/admin/productlist");
  await expect(page).toHaveURL(/\/login\?redirect=admin%2Fproductlist$/);
- await page.getByLabel("Email Address").fill("admin@example.com");
- await page.getByLabel("Password").fill("123456");
- await page.getByRole("button", { name: "SIGN IN" }).click();
+ await signIn(page, "admin@example.com");
  await expect(page).toHaveURL(/\/admin\/productlist$/);
  await expect(page.getByRole("heading", { name: "PRODUCTS" })).toBeVisible();
- await expect(page.locator("table tbody tr")).toHaveCount(6);
- await expect(page).toHaveTitle("Products | iBreeCrafts Admin");
+ // Admins also see the drafts: 9 demo products + 5 Offeet drafts, 12 a page.
+ await expect(page.locator("table tbody tr")).toHaveCount(12);
+ await expect(page).toHaveTitle("Admin: Products | Demo Store");
  await page.waitForLoadState("networkidle");
  await shot("7-admin-productlist");
+ await page.getByRole("link", { name: "2", exact: true }).click();
+ await expect(page).toHaveURL(/\/admin\/productlist\/2$/);
+ await expect(page.locator("table tbody tr")).toHaveCount(2);
+ await expect(page.locator("table tbody tr", { hasText: "YouTube Thumbnail" })).toContainText("Draft");
 
- expect(badResponses, `failed requests:\n${badResponses.join("\n")}`).toEqual([]);
- expect(consoleErrors, `console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
+ // ---- Admin settings (a lazily loaded screen) ----
+ await page.goto("/admin/settings");
+ await expect(page.getByLabel("Store name")).toHaveValue("Demo Store");
+ await expect(page.getByLabel("Prices shown in")).toHaveValue("AED");
+ await page.waitForLoadState("networkidle");
+ await shot("8-admin-settings");
+
+ check();
+});
+
+test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const shot = (name) =>
+  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ const check = watch(page);
+ let paypalSdkRequests = 0;
+ await page.route(/^https:\/\/www\.(sandbox\.)?paypal\.com\/sdk\/js/, (route) => {
+  paypalSdkRequests++;
+  return route.fulfill({ contentType: "application/javascript", body: PAYPAL_STUB });
+ });
+
+ // ---- John buys the planner (digital: no quantity, no shipping) ----
+ await page.goto("/");
+ await page.getByText("[Demo] Printable Planner (download)").first().click();
+ await expect(page.getByText("Instant download once paid")).toBeVisible();
+ await expect(page.getByLabel("Quantity")).toHaveCount(0);
+ await page.getByRole("button", { name: "Add To Cart" }).click();
+ await page.getByRole("button", { name: "Proceed To Checkout" }).click();
+ await signIn(page, "john@example.com");
+
+ // Nothing ships: name, email and WhatsApp instead of an address.
+ await expect(page).toHaveURL(/\/shipping$/);
+ await expect(page.getByRole("heading", { name: "Your details" })).toBeVisible();
+ await expect(page.getByLabel("Address")).toHaveCount(0);
+ await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("John Doe");
+ await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("john@example.com");
+ await page.getByLabel("WhatsApp number").fill("+971501234567");
+ await shot("9-details");
+ await page.getByRole("button", { name: "Continue" }).click();
+
+ await expect(page).toHaveURL(/\/payment$/);
+ await page.getByLabel("WhatsApp or bank transfer").check();
+ await shot("10-payment");
+ await page.getByRole("button", { name: "Continue" }).click();
+ await expect(page).toHaveURL(/\/placeorder$/);
+ // AED 35 + 5% tax, no shipping row.
+ await expect(page.getByTestId("total-price")).toHaveText(money(36.75));
+ await expect(page.getByTestId("shipping-price")).toHaveCount(0);
+ await page.getByRole("button", { name: "Place Order" }).click();
+
+ // ---- Instructions and the WhatsApp link; no download yet ----
+ await expect(page).toHaveURL(/\/order\/[0-9a-f]{24}$/);
+ const orderUrl = new URL(page.url()).pathname;
+ const orderId = orderUrl.split("/").pop();
+ const instructions = page.getByTestId("manual-instructions");
+ await expect(instructions).toContainText("Message us on WhatsApp with your order number");
+ const wa = instructions.getByRole("button", { name: "Message us on WhatsApp" });
+ await expect(wa).toHaveAttribute("href", new RegExp(`^https://wa\\.me/971500000000\\?text=.*${orderId}`));
+ await expect(page.getByText("Download available once paid")).toBeVisible();
+ await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
+ await expect(page.getByTestId("paypal-checkout")).toHaveCount(0);
+ await expect(page.getByRole("button", { name: "Mark As Paid" })).toHaveCount(0);
+ await shot("11-order-manual");
+ await logout(page, "John Doe");
+
+ // ---- The admin marks it paid, with a note ----
+ await signIn(page, "admin@example.com");
+ await page.goto(orderUrl);
+ await expect(page.getByTestId("manual-instructions")).toHaveCount(0);
+ await page.getByLabel("Payment note (admin)").fill("Bank transfer ref E2E-1");
+ await page.getByRole("button", { name: "Mark As Paid" }).click();
+ await expect(page.getByText(/^Paid on/)).toBeVisible();
+ await expect(page.getByText("Bank transfer ref E2E-1")).toBeVisible();
+ // Not the buyer: no download for the admin either.
+ await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
+ await shot("12-order-marked-paid");
+ await logout(page, "Admin User");
+
+ // ---- John downloads the file ----
+ await signIn(page, "john@example.com");
+ await page.goto(orderUrl);
+ await expect(page.getByText(/^Paid on/)).toBeVisible();
+ await shot("13-order-download");
+ const downloadPromise = page.waitForEvent("download");
+ await page.getByRole("button", { name: "Download [Demo] Printable Planner (download)" }).click();
+ const download = await downloadPromise;
+ expect(download.suggestedFilename()).toBe("demo-download.txt");
+ const body = fs.readFileSync(await download.path(), "utf8");
+ expect(body).toContain("This is a demo download.");
+
+ // The PayPal code was never loaded for this order.
+ expect(paypalSdkRequests).toBe(0);
+ check();
 });

@@ -5,6 +5,11 @@ import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 import { uploadDir, paypalConfig } from "./config/settings.js";
+import originCheck from "./middleware/originCheck.js";
+import { protect } from "./middleware/authMiddleware.js";
+import { getStoreSettings } from "./services/storeSettings.js";
+import { downloadFile } from "./controllers/orderController.js";
+import settingsRoutes from "./routes/settingsRoutes.js";
 
 import productRoutes from "./routes/productRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -45,15 +50,28 @@ const createApp = () => {
  app.use(express.json({ limit: "100kb" }));
  app.use(cookieParser());
 
+ // Anything that changes something must come from an allowed origin.
+ app.use("/api", originCheck);
+
  app.use("/api/products", productRoutes);
  app.use("/api/users", userRoutes);
  app.use("/api/orders", orderRoutes);
  app.use("/api/upload", uploadRoutes);
+ app.use("/api/settings", settingsRoutes);
+ app.get("/api/downloads/:token", protect, downloadFile);
 
  // Public: the client ID is meant for the browser. The secret never leaves the server.
- app.get("/api/config/paypal", (req, res) => {
-  const { clientId, currency } = paypalConfig();
-  res.json({ clientId: clientId ?? null, currency });
+ app.get("/api/config/paypal", async (req, res, next) => {
+  try {
+   const { chargeCurrency, paymentMethods } = await getStoreSettings();
+   const { clientId } = paypalConfig();
+   res.json({
+    clientId: paymentMethods.paypal ? clientId ?? null : null,
+    currency: chargeCurrency,
+   });
+  } catch (error) {
+   next(error);
+  }
  });
 
  const root = path.resolve();

@@ -1,9 +1,29 @@
+import fs from "fs/promises";
+import path from "path";
 import asyncHandler from "express-async-handler";
-import Product from "../models/productModel.js";
+import Product, { PRODUCT_TYPES } from "../models/productModel.js";
+import Order from "../models/orderModel.js";
+import { privateUploadDir } from "../config/settings.js";
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// @desc Fetch all products
+const badRequest = (res, message) => {
+ res.status(400);
+ throw new Error(message);
+};
+
+// Drafts are visible to admins only. Older products have no flag: published.
+const PUBLISHED = { isPublished: { $ne: false } };
+const isAdmin = (req) => Boolean(req.user?.isAdmin);
+
+export const STORED_FILE_NAME = /^file-\d+-[0-9a-f]{12}\.[a-z0-9]{1,8}$/;
+
+const notFound = (res) => {
+ res.status(404);
+ throw new Error("Product not found");
+};
+
+// @desc Fetch products (published only; admins may add ?drafts=1)
 // @route GET /api/products
 // @access Public
 const getProducts = asyncHandler(async (req, res) => {
@@ -14,35 +34,45 @@ const getProducts = asyncHandler(async (req, res) => {
  // Escape the keyword so it is matched literally, not run as a regex.
  const rawKeyword =
   typeof req.query.keyword === "string" ? req.query.keyword.slice(0, 100) : "";
- const keyword = rawKeyword
-  ? {
-     name: {
-      $regex: escapeRegex(rawKeyword),
-      $options: "i",
-     },
-    }
+ const filter = rawKeyword
+  ? { name: { $regex: escapeRegex(rawKeyword), $options: "i" } }
   : {};
+ if (!(isAdmin(req) && req.query.drafts === "1")) Object.assign(filter, PUBLISHED);
 
- const count = await Product.countDocuments({ ...keyword });
- const products = await Product.find({ ...keyword })
+ const count = await Product.countDocuments(filter);
+ const products = await Product.find(filter)
+  .sort({ createdAt: 1, _id: 1 })
   .limit(pageSize)
   .skip(pageSize * (page - 1));
 
  res.json({ products, page, pages: Math.ceil(count / pageSize) });
 });
 
-// @desc Fetch single products
+// May this user review this product? Only buyers with a paid order for it,
+// once each.
+const reviewBlocker = async (product, user) => {
+ if (!user) return "Please sign in to write a review";
+ if (product.reviews.some((r) => r.user.toString() === user._id.toString())) {
+  return "Product Already Reviewed";
+ }
+ const bought = await Order.exists({
+  user: user._id,
+  isPaid: true,
+  "orderItems.product": product._id,
+ });
+ return bought ? null : "Only customers who have bought and paid for this product can review it";
+};
+
+// @desc Fetch single product (drafts: admins only)
 // @route GET /api/products/:id
 // @access Public
 const getProductById = asyncHandler(async (req, res) => {
  const product = await Product.findById(req.params.id);
+ if (!product || (product.isPublished === false && !isAdmin(req))) notFound(res);
 
- if (product) {
-  res.json(product);
- } else {
-  res.status(404);
-  throw new Error("Product not found");
- }
+ const json = product.toJSON();
+ json.canReview = req.user ? !(await reviewBlocker(product, req.user)) : false;
+ res.json(json);
 });
 
 // @desc Delete a product
@@ -55,12 +85,11 @@ const deleteProduct = asyncHandler(async (req, res) => {
   await product.deleteOne();
   res.json({ message: "Product Removed" });
  } else {
-  res.status(404);
-  throw new Error("Product not found");
+  notFound(res);
  }
 });
 
-// @desc Create a product
+// @desc Create a product (as an unpublished draft)
 // @route POST /api/products
 // @access Private/Admin
 const createProduct = asyncHandler(async (req, res) => {
@@ -74,85 +103,148 @@ const createProduct = asyncHandler(async (req, res) => {
   countInStock: 0,
   numReviews: 0,
   description: "Sample description",
+  type: "physical",
+  isPublished: false,
  });
 
  const createdProduct = await product.save();
  res.status(201).json(createdProduct);
 });
 
+const str = (res, value, name, max, { required = true } = {}) => {
+ if (value === undefined || value === null) value = "";
+ if (typeof value !== "string") badRequest(res, `${name} must be text`);
+ const v = value.trim();
+ if (required && !v) badRequest(res, `${name} is required`);
+ if (v.length > max) badRequest(res, `${name} must be at most ${max} characters`);
+ return v;
+};
+
+const httpsLink = (res, value, name) => {
+ const v = str(res, value, name, 1000, { required: false });
+ if (!v) return "";
+ try {
+  const url = new URL(v);
+  if (url.protocol === "https:") return url.href;
+ } catch {
+  // fall through
+ }
+ return badRequest(res, `${name} must be a full https:// link`);
+};
+
+// A digital file the admin uploaded (POST /api/upload/digital).
+const digitalFileFrom = async (res, value) => {
+ if (value === null) return null;
+ const storedName = value?.storedName;
+ if (typeof storedName !== "string" || !STORED_FILE_NAME.test(storedName)) {
+  badRequest(res, "Unknown digital file: upload it again");
+ }
+ try {
+  const stat = await fs.stat(path.resolve(privateUploadDir(), storedName));
+  if (!stat.isFile()) throw new Error("not a file");
+  const originalName = str(res, value.originalName ?? storedName, "File name", 200)
+   .replace(/[\\/"\r\n\0]/g, "_");
+  return { storedName, originalName, size: stat.size };
+ } catch (error) {
+  if (error.message === "not a file" || error.code === "ENOENT") {
+   badRequest(res, "Unknown digital file: upload it again");
+  }
+  throw error;
+ }
+};
+
 // @desc Update a product
 // @route PUT /api/products/:id
 // @access Private/Admin
 const updateProduct = asyncHandler(async (req, res) => {
- const { name, price, description, image, brand, category, countInStock } =
-  req.body ?? {};
-
+ const body = req.body ?? {};
  const product = await Product.findById(req.params.id);
+ if (!product) notFound(res);
 
- if (product) {
-  product.name = name;
-  product.price = price;
-  product.description = description;
-  product.image = image;
-  product.brand = brand;
-  product.category = category;
-  product.countInStock = countInStock;
+ const type = body.type ?? product.type ?? "physical";
+ if (!PRODUCT_TYPES.includes(type)) badRequest(res, "Unknown product type");
 
-  const updatedProduct = await product.save();
-  res.json(updatedProduct);
- } else {
-  res.status(404);
-  throw new Error("Product Not Found");
+ const price = Number(body.price);
+ if (!Number.isFinite(price) || price < 0) badRequest(res, "Price must be a number of at least 0");
+ const countInStock = Number(body.countInStock ?? 0);
+ if (!Number.isInteger(countInStock) || countInStock < 0) {
+  badRequest(res, "Count in stock must be a whole number of at least 0");
  }
+ const image = str(res, body.image, "Image", 1000);
+ if (!/^\/[^/\\]/.test(image) && !/^https:\/\//.test(image)) {
+  badRequest(res, "Image must be a path on this site or an https:// link");
+ }
+
+ product.name = str(res, body.name, "Name", 200);
+ product.price = Math.round(price * 100) / 100;
+ product.description = str(res, body.description, "Description", 5000);
+ product.image = image;
+ product.brand = str(res, body.brand, "Brand", 100);
+ product.category = str(res, body.category, "Category", 100);
+ product.countInStock = countInStock;
+ product.type = type;
+ if (body.isPublished !== undefined) {
+  if (typeof body.isPublished !== "boolean") badRequest(res, "Published must be true or false");
+  product.isPublished = body.isPublished;
+ }
+ product.externalUrl = httpsLink(res, body.externalUrl, "External link");
+ product.externalLabel = str(res, body.externalLabel, "External shop name", 40, { required: false });
+ product.serviceNote = str(res, body.serviceNote, "Service note", 1000, { required: false });
+ if (body.digitalFile !== undefined) {
+  product.digitalFile = await digitalFileFrom(res, body.digitalFile);
+ }
+
+ if (type === "external" && !product.externalUrl) {
+  badRequest(res, "An external product needs a link to the shop that sells it");
+ }
+ if (type === "digital" && product.isPublished && !product.digitalFile?.storedName) {
+  badRequest(res, "Upload the file before publishing a digital product");
+ }
+
+ const updatedProduct = await product.save();
+ res.json(updatedProduct);
 });
 
-// @desc Create new review
+// @desc Create new review (buyers with a paid order only)
 // @route POST /api/products/:id/reviews
 // @access Private
 const createProductReview = asyncHandler(async (req, res) => {
- const { rating, comment } = req.body ?? {};
+ const { comment } = req.body ?? {};
+ const rating = Number(req.body?.rating);
 
  const product = await Product.findById(req.params.id);
+ if (!product || (product.isPublished === false && !isAdmin(req))) notFound(res);
 
- if (product) {
-  const alreadyReviewed = product.reviews.find(
-   (r) => r.user.toString() === req.user._id.toString()
-  );
-
-  if (alreadyReviewed) {
-   res.status(400);
-   throw new Error("Product Already Reviewed");
-  }
-
-  const review = {
-   name: req.user.name,
-   rating: Number(rating),
-   comment,
-   user: req.user._id,
-  };
-
-  product.reviews.push(review);
-
-  product.numReviews = product.reviews.length;
-
-  product.rating =
-   product.reviews.reduce((acc, item) => item.rating + acc, 0) /
-   product.reviews.length;
-
-  await product.save();
-  res.status(201).json({ message: "Review Added" });
- } else {
-  res.status(404);
-  throw new Error("Product Not Found");
+ if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+  badRequest(res, "Rating must be a whole number from 1 to 5");
  }
+ const text = str(res, comment, "Comment", 2000);
+
+ const blocker = await reviewBlocker(product, req.user);
+ if (blocker) {
+  res.status(blocker === "Product Already Reviewed" ? 400 : 403);
+  throw new Error(blocker);
+ }
+
+ product.reviews.push({
+  name: req.user.name,
+  rating,
+  comment: text,
+  user: req.user._id,
+ });
+ product.numReviews = product.reviews.length;
+ product.rating =
+  product.reviews.reduce((acc, item) => item.rating + acc, 0) / product.reviews.length;
+
+ await product.save();
+ res.status(201).json({ message: "Review Added" });
 });
 
-// @desc Get top rated products
+// @desc Get top rated products (published)
 // @route GET /api/products/top
 // @access Public
 const getTopProducts = asyncHandler(async (req, res) => {
- const products = await Product.find({}).sort({ rating: -1 }).limit(6);
-
+ const products = await Product.find(PUBLISHED).sort({ rating: -1 }).limit(6);
  res.json(products);
 });
 

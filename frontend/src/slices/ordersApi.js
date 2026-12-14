@@ -54,6 +54,25 @@ export const ordersApi = apiSlice.injectEndpoints({
     "Quote",
    ],
   }),
+  // Admin: a "WhatsApp or bank transfer" order has been paid.
+  markOrderPaid: builder.mutation({
+   query: ({ orderId, note }) => ({
+    url: `/api/orders/${orderId}/mark-paid`,
+    method: "POST",
+    body: { note },
+   }),
+   invalidatesTags: (result, error, { orderId }) => [
+    ...orderTags(orderId),
+    { type: "Product", id: "LIST" },
+   ],
+  }),
+  // A short-lived signed link for one digital line of a paid order.
+  createDownloadLink: builder.mutation({
+   query: ({ orderId, itemId }) => ({
+    url: `/api/orders/${orderId}/items/${itemId}/download`,
+    method: "POST",
+   }),
+  }),
   deliverOrder: builder.mutation({
    query: (orderId) => ({ url: `/api/orders/${orderId}/deliver`, method: "PUT" }),
    invalidatesTags: (result, error, orderId) => orderTags(orderId),
@@ -70,5 +89,7 @@ export const {
  useGetPayPalConfigQuery,
  useCreatePayPalOrderMutation,
  useCapturePayPalOrderMutation,
+ useMarkOrderPaidMutation,
+ useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
 } = ordersApi;

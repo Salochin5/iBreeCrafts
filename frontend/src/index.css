@@ -131,3 +131,14 @@ h2 {
   color: #333;
  }
 }
+
+/* Store name in the navbar when no logo is set (settings). */
+.store-name {
+ font-weight: 700;
+ font-size: 1.3rem;
+ color: #fff;
+}
+
+.footer-links a {
+ font-size: 1.3rem;
+}

@@ -1,62 +1,98 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useParams } from "react-router";
-import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
-import { Row, Col, ListGroup, Card, Button } from "react-bootstrap";
+import { Row, Col, ListGroup, Card, Button, Form } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
-import { OrderLines, SummaryRow } from "../components/OrderSummary";
+import { ChargeRow, DetailsBlock, OrderLines, SummaryRow } from "../components/OrderSummary";
 import { useGetSessionQuery } from "../slices/usersApi";
 import {
  useGetOrderDetailsQuery,
- useGetPayPalConfigQuery,
- useCreatePayPalOrderMutation,
- useCapturePayPalOrderMutation,
+ useMarkOrderPaidMutation,
+ useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
 } from "../slices/ordersApi";
-import { errorMessage } from "../utils/format";
+import useStore from "../hooks/useStore";
+import { errorMessage, paymentLabel, whatsappLink } from "../utils/format";
 
-// The server creates the PayPal order from the stored total and captures it
-// after re-checking stock. The browser never sends an amount.
-const PayPalCheckout = ({ orderId, onError }) => {
- const { data: config, isLoading, error } = useGetPayPalConfigQuery();
- const [createPayPalOrder] = useCreatePayPalOrderMutation();
- const [capturePayPalOrder, { isLoading: capturing }] = useCapturePayPalOrderMutation();
+// The PayPal SDK wrapper loads only when an unpaid PayPal order is shown.
+const PayPalCheckout = lazy(() => import("../components/PayPalCheckout"));
 
- if (isLoading) return <Loader />;
- if (error || !config?.clientId) {
-  return <Message variant='danger'>PayPal is not available right now.</Message>;
- }
-
+// "WhatsApp or bank transfer": what the buyer does next.
+const ManualInstructions = ({ order }) => {
+ const { manualPaymentInstructions, contact, storeName } = useStore();
+ const link = whatsappLink(
+  contact.whatsapp,
+  `Hello ${storeName}, I'd like to pay for order ${order._id}.`
+ );
  return (
-  <PayPalScriptProvider
-   options={{ clientId: config.clientId, currency: config.currency, intent: "capture" }}
+  <div data-testid='manual-instructions'>
+   <h3 className='h5 pt-0'>How to pay</h3>
+   <p style={{ whiteSpace: "pre-line" }}>{manualPaymentInstructions}</p>
+   <p className='small'>
+    Your order number: <strong>{order._id}</strong>
+   </p>
+   {link && (
+    <Button as='a' href={link} target='_blank' rel='noopener noreferrer' variant='success' className='w-100'>
+     <i className='fab fa-whatsapp'></i> Message us on WhatsApp
+    </Button>
+   )}
+  </div>
+ );
+};
+
+const MarkPaidForm = ({ orderId }) => {
+ const [note, setNote] = useState("");
+ const [markPaid, { isLoading, error }] = useMarkOrderPaidMutation();
+ return (
+  <Form
+   onSubmit={(e) => {
+    e.preventDefault();
+    markPaid({ orderId, note });
+   }}
   >
-   {capturing && <Loader />}
-   <PayPalButtons
-    style={{ layout: "vertical" }}
-    createOrder={async () => {
-     onError(null);
+   {error && <Message variant='danger'>{errorMessage(error)}</Message>}
+   <Form.Group controlId='paidNote'>
+    <Form.Label>Payment note (admin)</Form.Label>
+    <Form.Control
+     as='textarea'
+     rows={2}
+     required
+     maxLength={500}
+     placeholder='e.g. Bank transfer ref 12345, received 14 Dec'
+     value={note}
+     onChange={(e) => setNote(e.target.value)}
+    />
+   </Form.Group>
+   <Button type='submit' className='w-100 my-2' disabled={isLoading || !note.trim()}>
+    Mark As Paid
+   </Button>
+  </Form>
+ );
+};
+
+const DownloadButton = ({ orderId, itemId, name }) => {
+ const [createLink, { isLoading, error }] = useCreateDownloadLinkMutation();
+ return (
+  <div className='mt-2'>
+   <Button
+    size='sm'
+    variant='success'
+    disabled={isLoading}
+    aria-label={`Download ${name}`}
+    onClick={async () => {
      try {
-      const { id } = await createPayPalOrder(orderId).unwrap();
-      return id;
-     } catch (err) {
-      onError(errorMessage(err));
-      throw err;
+      const { url } = await createLink({ orderId, itemId }).unwrap();
+      window.location.assign(url); // a short-lived link; sent as an attachment
+     } catch {
+      // shown below
      }
     }}
-    onApprove={async (data, actions) => {
-     try {
-      await capturePayPalOrder({ orderId, paypalOrderId: data.orderID }).unwrap();
-     } catch (err) {
-      // A declined card: let the buyer pick another way to pay.
-      if (err?.data?.issue === "INSTRUMENT_DECLINED") return actions.restart();
-      onError(errorMessage(err));
-     }
-    }}
-    onError={() => onError((msg) => msg ?? "PayPal could not complete the payment.")}
-   />
-  </PayPalScriptProvider>
+   >
+    <i className='fas fa-download'></i> Download
+   </Button>
+   {error && <div className='text-danger small'>{errorMessage(error)}</div>}
+  </div>
  );
 };
 
@@ -66,6 +102,7 @@ const OrderScreen = () => {
 
  const { data: order, isLoading, error } = useGetOrderDetailsQuery(orderId);
  const { data: userInfo } = useGetSessionQuery();
+ const { displayCurrency } = useStore();
  const [deliverOrder, { isLoading: loadingDeliver, error: deliverError }] =
   useDeliverOrderMutation();
 
@@ -73,54 +110,78 @@ const OrderScreen = () => {
  if (error) return <Message variant='danger'>{errorMessage(error)}</Message>;
 
  const isOwner = userInfo && order.user && userInfo._id === order.user._id;
- const { address, city, postalCode, country } = order.shippingAddress;
+ const currency = order.currency ?? displayCurrency;
+ const ships = order.requiresShipping !== false;
+ const isManual = order.paymentMethod === "Manual";
 
  return (
   <>
-   <Meta title={`Order ${order._id} | iBreeCrafts`} />
+   <Meta title={`Order ${order._id}`} />
    <h1 className='text-break'>ORDER : {order._id}</h1>
    <Row>
     <Col md={8}>
      <ListGroup variant='flush'>
       <ListGroup.Item>
-       <h2>SHIPPING</h2>
-       <p>
-        <strong>NAME : </strong> {order.user?.name}
-       </p>
-       <p>
-        <strong>EMAIL : </strong>{" "}
-        <a href={`mailto:${order.user?.email}`}>{order.user?.email}</a>
-       </p>
-       <p>
-        <strong>ADDRESS : </strong>
-        {address}, {city}, {postalCode}, {country}
-       </p>
-       {order.isDelivered ? (
-        <Message variant='success'>Delivered on : {order.deliveredAt}</Message>
-       ) : (
-        <Message variant='danger'>Not Delivered</Message>
-       )}
+       <DetailsBlock
+        requiresShipping={ships}
+        shippingAddress={order.shippingAddress}
+        contact={order.contact ?? { name: order.user?.name, email: order.user?.email }}
+       />
+       {ships &&
+        (order.isDelivered ? (
+         <Message variant='success'>Delivered on : {order.deliveredAt}</Message>
+        ) : (
+         <Message variant='danger'>Not Delivered</Message>
+        ))}
       </ListGroup.Item>
 
       <ListGroup.Item>
        <h2>PAYMENT METHOD</h2>
        <p>
         <strong>METHOD : </strong>
-        {order.paymentMethod}
+        {paymentLabel(order.paymentMethod)}
        </p>
        {order.isPaid ? (
         <Message variant='success'>Paid on : {order.paidAt}</Message>
        ) : (
         <Message variant='danger'>Not Paid</Message>
        )}
+       {order.isPaid && userInfo?.isAdmin && order.paymentResult?.note && (
+        <p className='small'>
+         <strong>Payment note:</strong> {order.paymentResult.note}
+        </p>
+       )}
       </ListGroup.Item>
+
+      {order.afterPayment?.serviceNotes?.length > 0 && (
+       <ListGroup.Item data-testid='service-notes'>
+        <h2>WHAT HAPPENS NEXT</h2>
+        {order.afterPayment.serviceNotes.map((s) => (
+         <Message key={s.name} variant='info'>
+          <strong>{s.name}:</strong> {s.note}
+         </Message>
+        ))}
+       </ListGroup.Item>
+      )}
 
       <ListGroup.Item>
        <h2>ORDER ITEMS</h2>
        {order.orderItems.length === 0 ? (
         <Message>Order is empty</Message>
        ) : (
-        <OrderLines lines={order.orderItems} />
+        <OrderLines
+         lines={order.orderItems}
+         currency={currency}
+         renderExtra={(item) =>
+          item.type === "digital" ? (
+           order.isPaid && isOwner ? (
+            <DownloadButton orderId={order._id} itemId={item._id} name={item.name} />
+           ) : !order.isPaid ? (
+            <div className='small text-muted mt-1'>Download available once paid</div>
+           ) : null
+          ) : null
+         }
+        />
        )}
       </ListGroup.Item>
      </ListGroup>
@@ -131,14 +192,40 @@ const OrderScreen = () => {
        <ListGroup.Item>
         <h2>ORDER SUMMARY</h2>
        </ListGroup.Item>
-       <SummaryRow label='ITEMS' value={order.itemsPrice} testId='items-price' />
-       <SummaryRow label='SHIPPING' value={order.shippingPrice} testId='shipping-price' />
-       <SummaryRow label='TAX' value={order.taxPrice} testId='tax-price' />
-       <SummaryRow label='TOTAL' value={order.totalPrice} testId='total-price' />
-       {!order.isPaid && isOwner && (
+       <SummaryRow label='ITEMS' value={order.itemsPrice} currency={currency} testId='items-price' />
+       {ships && (
+        <SummaryRow label='SHIPPING' value={order.shippingPrice} currency={currency} testId='shipping-price' />
+       )}
+       <SummaryRow label='TAX' value={order.taxPrice} currency={currency} testId='tax-price' />
+       <SummaryRow label='TOTAL' value={order.totalPrice} currency={currency} testId='total-price' />
+       {!isManual && (
+        <ChargeRow
+         currency={order.chargeCurrency}
+         amount={order.chargeTotal}
+         rate={order.exchangeRate}
+         displayCurrency={currency}
+        />
+       )}
+       {!order.isPaid && isOwner && !isManual && (
         <ListGroup.Item data-testid='paypal-checkout'>
          {payError && <Message variant='danger'>{payError}</Message>}
-         <PayPalCheckout orderId={order._id} onError={setPayError} />
+         <Suspense fallback={<Loader />}>
+          <PayPalCheckout
+           orderId={order._id}
+           currency={order.chargeCurrency ?? order.currency ?? "USD"}
+           onError={setPayError}
+          />
+         </Suspense>
+        </ListGroup.Item>
+       )}
+       {!order.isPaid && isManual && isOwner && (
+        <ListGroup.Item>
+         <ManualInstructions order={order} />
+        </ListGroup.Item>
+       )}
+       {!order.isPaid && isManual && userInfo?.isAdmin && (
+        <ListGroup.Item>
+         <MarkPaidForm orderId={order._id} />
         </ListGroup.Item>
        )}
        {loadingDeliver && <Loader />}
@@ -147,13 +234,9 @@ const OrderScreen = () => {
          <Message variant='danger'>{errorMessage(deliverError)}</Message>
         </ListGroup.Item>
        )}
-       {userInfo?.isAdmin && order.isPaid && !order.isDelivered && (
+       {userInfo?.isAdmin && ships && order.isPaid && !order.isDelivered && (
         <ListGroup.Item>
-         <Button
-          type='button'
-          className='btn btn-block my-2'
-          onClick={() => deliverOrder(order._id)}
-         >
+         <Button type='button' className='btn btn-block my-2' onClick={() => deliverOrder(order._id)}>
           Mark As Delivered
          </Button>
         </ListGroup.Item>

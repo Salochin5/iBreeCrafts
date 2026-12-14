@@ -40,7 +40,7 @@ const RegisterScreen = () => {
 
  return (
   <FormContainer>
-   <Meta title='Sign Up | iBreeCrafts' />
+   <Meta title='Sign Up' />
    <h1>SIGN UP</h1>
    {message && <Message variant='danger'>{message}</Message>}
    {error && <Message variant='danger'>{errorMessage(error)}</Message>}

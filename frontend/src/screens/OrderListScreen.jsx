@@ -4,7 +4,7 @@ import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { useGetOrdersQuery } from "../slices/ordersApi";
-import { errorMessage, formatPrice } from "../utils/format";
+import { errorMessage, formatPrice, paymentLabel } from "../utils/format";
 
 const NotYet = () => <i className='fas fa-times' style={{ color: "red" }}></i>;
 
@@ -13,7 +13,7 @@ const OrderListScreen = () => {
 
  return (
   <>
-   <Meta title='Orders | iBreeCrafts Admin' />
+   <Meta title='Admin: Orders' />
    <h1>ORDERS</h1>
    {isLoading ? (
     <Loader />
@@ -27,6 +27,7 @@ const OrderListScreen = () => {
        <th>USER</th>
        <th>DATE</th>
        <th>TOTAL</th>
+       <th>METHOD</th>
        <th>PAID</th>
        <th>DELIVERED</th>
        <th></th>
@@ -38,7 +39,8 @@ const OrderListScreen = () => {
         <td>{order._id}</td>
         <td>{order.user && order.user.name}</td>
         <td>{order.createdAt.substring(0, 10)}</td>
-        <td>{formatPrice(order.totalPrice)}</td>
+        <td>{formatPrice(order.totalPrice, order.currency)}</td>
+        <td>{paymentLabel(order.paymentMethod)}</td>
         <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
         <td>{order.isDelivered ? order.deliveredAt.substring(0, 10) : <NotYet />}</td>
         <td>

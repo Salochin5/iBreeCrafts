@@ -9,7 +9,9 @@ import request from "supertest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 
 // ---- Environment (set before the app is created) ----
-const uploadTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ibc-uploads-"));
+const uploadTmp = fs.mkdtempSync(path.join(os.tmpdir(), "store-uploads-"));
+const privateTmp = fs.mkdtempSync(path.join(os.tmpdir(), "store-private-"));
+const ORIGIN = "https://shop.test";
 Object.assign(process.env, {
  NODE_ENV: "test",
  JWT_SECRET: "test-secret",
@@ -18,8 +20,15 @@ Object.assign(process.env, {
  SHIPPING_PRICE: "10",
  PAYPAL_CLIENT_ID: "test-client",
  PAYPAL_CLIENT_SECRET: "test-secret",
+ // The E0/E1 tests price and charge in one currency; the money tests switch
+ // to AED/USD through the settings API.
+ DISPLAY_CURRENCY: "USD",
  PAYPAL_CURRENCY: "USD",
+ ALLOWED_ORIGINS: ORIGIN,
  UPLOAD_DIR: uploadTmp,
+ PRIVATE_UPLOAD_DIR: privateTmp,
+ TELEGRAM_BOT_TOKEN: "test-bot",
+ TELEGRAM_CHAT_ID: "42",
 });
 
 const { default: createApp } = await import("../app.js");
@@ -27,10 +36,17 @@ const { default: generateToken } = await import("../utils/generateToken.js");
 const { default: User } = await import("../models/userModel.js");
 const { default: Product } = await import("../models/productModel.js");
 const { default: Order } = await import("../models/orderModel.js");
+const { default: DownloadLog } = await import("../models/downloadLogModel.js");
+const { signDownloadToken } = await import("../utils/downloadToken.js");
+
+// Every request that changes something must carry an allowed Origin. A fresh
+// agent per call, so no cookie carries over between requests.
+const api = () => request.agent(app).set("Origin", ORIGIN);
 
 // ---- Fake PayPal API ----
 // Orders are created by our server, "approved" by the test (standing in for
 // the buyer in the PayPal popup), then captured by our server.
+const telegram = []; // messages the Telegram mock received
 const paypal = {
  orders: new Map(),
  created: 0,
@@ -53,6 +69,10 @@ const paypalServer = http.createServer(async (req, res) => {
    "Basic " + Buffer.from("test-client:test-secret").toString("base64");
   if (req.headers.authorization !== expected) return send(401, {});
   return send(200, { access_token: "fake-token" });
+ }
+ if (req.method === "POST" && req.url === "/bottest-bot/sendMessage") {
+  telegram.push(await readJson(req));
+  return send(200, { ok: true });
  }
  if (req.headers.authorization !== "Bearer fake-token") return send(401, {});
 
@@ -141,7 +161,7 @@ const shippingAddress = {
 };
 
 const placeOrder = (token, orderItems, extra = {}) =>
- request(app)
+ api()
   .post("/api/orders")
   .set(auth(token))
   .send({ orderItems, shippingAddress, paymentMethod: "PayPal", ...extra });
@@ -153,6 +173,7 @@ before(async () => {
 
  await new Promise((resolve) => paypalServer.listen(0, "127.0.0.1", resolve));
  process.env.PAYPAL_API_URL = `http://127.0.0.1:${paypalServer.address().port}`;
+ process.env.TELEGRAM_API_URL = process.env.PAYPAL_API_URL;
 
  app = createApp();
 
@@ -183,6 +204,7 @@ after(async () => {
  await mongo?.stop();
  await new Promise((resolve) => paypalServer.close(resolve));
  fs.rmSync(uploadTmp, { recursive: true, force: true });
+ fs.rmSync(privateTmp, { recursive: true, force: true });
 });
 
 // ---- Orders: server-side pricing ----
@@ -232,7 +254,7 @@ describe("POST /api/orders", () => {
  });
 
  test("requires a login", async () => {
-  const res = await request(app).post("/api/orders").send({});
+  const res = await api().post("/api/orders").send({});
   assert.equal(res.status, 401);
  });
 });
@@ -244,19 +266,19 @@ describe("GET /api/orders/:id", () => {
    { product: mug._id.toString(), qty: 1 },
   ]);
 
-  const asOwner = await request(app).get(`/api/orders/${order._id}`).set(auth(aliceToken));
+  const asOwner = await api().get(`/api/orders/${order._id}`).set(auth(aliceToken));
   assert.equal(asOwner.status, 200);
 
-  const asAdmin = await request(app).get(`/api/orders/${order._id}`).set(auth(adminToken));
+  const asAdmin = await api().get(`/api/orders/${order._id}`).set(auth(adminToken));
   assert.equal(asAdmin.status, 200);
 
-  const asBob = await request(app).get(`/api/orders/${order._id}`).set(auth(bobToken));
+  const asBob = await api().get(`/api/orders/${order._id}`).set(auth(bobToken));
   assert.equal(asBob.status, 403);
   assert.equal(asBob.body.shippingAddress, undefined);
  });
 
  test("a malformed id is a 404, not a 500", async () => {
-  const res = await request(app).get("/api/orders/nope").set(auth(aliceToken));
+  const res = await api().get("/api/orders/nope").set(auth(aliceToken));
   assert.equal(res.status, 404);
  });
 });
@@ -264,7 +286,7 @@ describe("GET /api/orders/:id", () => {
 // ---- Quote ----
 describe("POST /api/orders/quote", () => {
  const quote = (orderItems) =>
-  request(app).post("/api/orders/quote").send({ orderItems });
+  api().post("/api/orders/quote").send({ orderItems });
 
  test("gives the same totals as order creation, from database prices", async () => {
   const items = [
@@ -334,9 +356,9 @@ describe("PayPal checkout", () => {
   return res.body;
  };
  const startPayPal = (orderId, token) =>
-  request(app).post(`/api/orders/${orderId}/paypal`).set(auth(token)).send({});
+  api().post(`/api/orders/${orderId}/paypal`).set(auth(token)).send({});
  const capture = (orderId, token, body = {}) =>
-  request(app)
+  api()
    .post(`/api/orders/${orderId}/paypal/capture`)
    .set(auth(token))
    .send(body);
@@ -412,7 +434,7 @@ describe("PayPal checkout", () => {
   const order = await newOrder(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
   assert.equal((await startPayPal(order._id, bobToken)).status, 403);
   assert.equal((await startPayPal(order._id, adminToken)).status, 403);
-  assert.equal((await request(app).post(`/api/orders/${order._id}/paypal`)).status, 401);
+  assert.equal((await api().post(`/api/orders/${order._id}/paypal`)).status, 401);
 
   const start = await startPayPal(order._id, aliceToken);
   approve(start.body.id);
@@ -515,7 +537,7 @@ describe("PayPal checkout", () => {
 
  test("the old browser-reported pay route refuses", async () => {
   const order = await newOrder(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
-  const res = await request(app)
+  const res = await api()
    .put(`/api/orders/${order._id}/pay`)
    .set(auth(aliceToken))
    .send({ id: "PP-1", status: "COMPLETED" });
@@ -524,7 +546,7 @@ describe("PayPal checkout", () => {
  });
 
  test("the browser gets the public client ID, never the secret", async () => {
-  const res = await request(app).get("/api/config/paypal");
+  const res = await api().get("/api/config/paypal");
   assert.deepEqual(res.body, { clientId: "test-client", currency: "USD" });
  });
 });
@@ -532,7 +554,7 @@ describe("PayPal checkout", () => {
 // ---- Login cookie ----
 describe("login cookie", () => {
  test("login sets an httpOnly SameSite=Lax cookie and returns no token", async () => {
-  const res = await request(app)
+  const res = await api()
    .post("/api/users/login")
    .send({ email: "alice@example.com", password: "alicepass" });
   assert.equal(res.status, 200);
@@ -551,7 +573,7 @@ describe("login cookie", () => {
   const before = process.env.NODE_ENV;
   process.env.NODE_ENV = "production";
   try {
-   const res = await request(app)
+   const res = await api()
     .post("/api/users/login")
     .send({ email: "alice@example.com", password: "alicepass" });
    assert.equal(res.status, 200);
@@ -562,7 +584,7 @@ describe("login cookie", () => {
  });
 
  test("the cookie logs in, session reports the user, logout clears it", async () => {
-  const agent = request.agent(app);
+  const agent = request.agent(app).set("Origin", ORIGIN);
   const none = await agent.get("/api/users/session");
   assert.equal(none.status, 200);
   assert.deepEqual(none.body, { user: null });
@@ -596,21 +618,21 @@ describe("login cookie", () => {
  });
 
  test("protect reads the cookie only: bearer headers and bad cookies are refused", async () => {
-  const bearer = await request(app)
+  const bearer = await api()
    .get("/api/users/profile")
    .set("Authorization", `Bearer ${aliceToken}`);
   assert.equal(bearer.status, 401);
 
-  const forged = await request(app)
+  const forged = await api()
    .get("/api/users/profile")
    .set("Cookie", "jwt=not-a-token");
   assert.equal(forged.status, 401);
-  const session = await request(app)
+  const session = await api()
    .get("/api/users/session")
    .set("Cookie", "jwt=not-a-token");
   assert.deepEqual(session.body, { user: null });
 
-  assert.equal((await request(app).post("/api/users/logout")).status, 200);
+  assert.equal((await api().post("/api/users/logout")).status, 200);
  });
 });
 
@@ -621,7 +643,7 @@ describe("POST /api/upload", () => {
   Buffer.alloc(32),
  ]);
  const upload = (token, buf, filename, contentType) => {
-  const req = request(app).post("/api/upload");
+  const req = api().post("/api/upload");
   if (token) req.set(auth(token));
   return req.attach("image", buf, { filename, contentType });
  };
@@ -654,11 +676,11 @@ describe("POST /api/upload", () => {
 // ---- Users ----
 describe("users", () => {
  test("user list and user detail never include password hashes", async () => {
-  const list = await request(app).get("/api/users").set(auth(adminToken));
+  const list = await api().get("/api/users").set(auth(adminToken));
   assert.equal(list.status, 200);
   assert.ok(list.body.length >= 3);
   assert.ok(list.body.every((u) => !("password" in u)));
-  const one = await request(app).get(`/api/users/${alice._id}`).set(auth(adminToken));
+  const one = await api().get(`/api/users/${alice._id}`).set(auth(adminToken));
   assert.equal(one.body.password, undefined);
  });
 
@@ -669,7 +691,7 @@ describe("users", () => {
    password: "temppass",
    isAdmin: true,
   });
-  const res = await request(app)
+  const res = await api()
    .put(`/api/users/${promoted._id}`)
    .set(auth(adminToken))
    .send({ isAdmin: false });
@@ -679,14 +701,14 @@ describe("users", () => {
  });
 
  test("emails are stored in lower case and login ignores case", async () => {
-  const reg = await request(app)
+  const reg = await api()
    .post("/api/users")
    .send({ name: "Carol", email: "  Carol@Example.COM ", password: "carolpass" });
   assert.equal(reg.status, 201);
   assert.equal(reg.body.email, "carol@example.com");
   assert.equal(reg.body.password, undefined);
 
-  const login = await request(app)
+  const login = await api()
    .post("/api/users/login")
    .send({ email: "CAROL@example.com", password: "carolpass" });
   assert.equal(login.status, 200);
@@ -695,19 +717,19 @@ describe("users", () => {
 
  test("profile update without a new password keeps the old one working", async () => {
   const token = generateToken(bob._id);
-  const upd = await request(app)
+  const upd = await api()
    .put("/api/users/profile")
    .set(auth(token))
    .send({ name: "Robert" });
   assert.equal(upd.status, 200);
-  const login = await request(app)
+  const login = await api()
    .post("/api/users/login")
    .send({ email: "bob@example.com", password: "bobpass" });
   assert.equal(login.status, 200);
  });
 
  test("login refuses non-string credentials", async () => {
-  const res = await request(app)
+  const res = await api()
    .post("/api/users/login")
    .send({ email: { $gt: "" }, password: { $gt: "" } });
   assert.equal(res.status, 401);
@@ -716,7 +738,7 @@ describe("users", () => {
  test("login is rate-limited", async () => {
   let last;
   for (let i = 0; i < 12; i++) {
-   last = await request(app)
+   last = await api()
     .post("/api/users/login")
     .send({ email: "nobody@example.com", password: "wrong" });
   }
@@ -724,7 +746,7 @@ describe("users", () => {
  });
 
  test("sets helmet security headers", async () => {
-  const res = await request(app).get("/api/products");
+  const res = await api().get("/api/products");
   assert.ok(res.headers["content-security-policy"]);
   assert.equal(res.headers["x-content-type-options"], "nosniff");
  });
@@ -733,11 +755,11 @@ describe("users", () => {
 // ---- Products ----
 describe("products", () => {
  test("search keyword is matched literally, not as a regex", async () => {
-  const paren = await request(app).get("/api/products").query({ keyword: "(large" });
+  const paren = await api().get("/api/products").query({ keyword: "(large" });
   assert.equal(paren.status, 200);
   assert.equal(paren.body.products.length, 1);
 
-  const dotStar = await request(app).get("/api/products").query({ keyword: ".*" });
+  const dotStar = await api().get("/api/products").query({ keyword: ".*" });
   assert.equal(dotStar.status, 200);
   assert.equal(dotStar.body.products.length, 0);
  });
@@ -751,8 +773,377 @@ describe("products", () => {
    category: "C",
    description: "D",
   });
-  const res = await request(app).delete(`/api/products/${p._id}`).set(auth(adminToken));
+  const res = await api().delete(`/api/products/${p._id}`).set(auth(adminToken));
   assert.equal(res.status, 200);
   assert.equal(await Product.findById(p._id), null);
+ });
+});
+
+// =====================================================================
+// E2a: a settings-driven store
+// =====================================================================
+
+const contact = { name: "Alice A", email: "alice@example.com", whatsapp: "+971501234567" };
+
+// ---- Origin check ----
+describe("origin check", () => {
+ const quoteBody = () => ({ orderItems: [{ product: mug._id.toString(), qty: 1 }] });
+
+ test("refuses requests that change something from other origins, or none", async () => {
+  const none = await request(app).post("/api/orders/quote").send(quoteBody());
+  assert.equal(none.status, 403);
+  for (const origin of ["https://evil.offeet.shop", "https://shop.test.evil.com", "null", "http://shop.test"]) {
+   const res = await request(app).post("/api/orders/quote").set("Origin", origin).send(quoteBody());
+   assert.equal(res.status, 403, origin);
+  }
+  // Login too: refused before the password is even checked.
+  const login = await request(app)
+   .post("/api/users/login")
+   .set("Origin", "https://client.offeet.shop")
+   .send({ email: "alice@example.com", password: "alicepass" });
+  assert.equal(login.status, 403);
+  assert.equal(login.headers["set-cookie"], undefined);
+  // An order with Alice's cookie from another origin.
+  const order = await request(app)
+   .post("/api/orders")
+   .set("Origin", "https://evil.offeet.shop")
+   .set(auth(aliceToken))
+   .send({ orderItems: [{ product: mug._id.toString(), qty: 1 }], paymentMethod: "PayPal", shippingAddress });
+  assert.equal(order.status, 403);
+ });
+
+ test("accepts allowed origins (or Referer when Origin is missing), and all reads", async () => {
+  assert.equal((await api().post("/api/orders/quote").send(quoteBody())).status, 200);
+  const viaReferer = await request(app)
+   .post("/api/orders/quote")
+   .set("Referer", `${ORIGIN}/cart`)
+   .send(quoteBody());
+  assert.equal(viaReferer.status, 200);
+  assert.equal((await request(app).get("/api/products")).status, 200);
+ });
+});
+
+// ---- Settings ----
+describe("store settings", () => {
+ test("public settings come from .env defaults and never list allowed origins", async () => {
+  const res = await request(app).get("/api/settings");
+  assert.equal(res.status, 200);
+  assert.equal(res.body.storeName, "My Store");
+  assert.equal(res.body.displayCurrency, "USD");
+  assert.equal(res.body.allowedOrigins, undefined);
+ });
+
+ test("only admins can read or change them, and bad values are refused", async () => {
+  assert.equal((await api().get("/api/settings/admin").set(auth(aliceToken))).status, 403);
+  assert.equal((await api().put("/api/settings/admin").set(auth(aliceToken)).send({ storeName: "X" })).status, 403);
+  const bad = [
+   { colors: { primary: "red;}body{display:none" } },
+   { chargeCurrency: "AED" }, // PayPal cannot take AED
+   { displayCurrency: "EUR", chargeCurrency: "EUR", exchangeRate: 3 },
+   { paymentMethods: { paypal: false, manual: false } },
+   { contact: { instagram: "javascript:alert(1)" } },
+   { allowedOrigins: ["https://other.example"] }, // would lock the admin out
+   { storeName: "" },
+  ];
+  for (const body of bad) {
+   const res = await api().put("/api/settings/admin").set(auth(adminToken)).send(body);
+   assert.equal(res.status, 400, JSON.stringify(body));
+  }
+ });
+
+ test("changing settings changes the store name and currency everywhere", async () => {
+  const res = await api()
+   .put("/api/settings/admin")
+   .set(auth(adminToken))
+   .send({ storeName: "Client Co", displayCurrency: "EUR", chargeCurrency: "EUR", exchangeRate: 1 });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  try {
+   const pub = await request(app).get("/api/settings");
+   assert.equal(pub.body.storeName, "Client Co");
+   assert.equal(pub.body.displayCurrency, "EUR");
+   const q = await api().post("/api/orders/quote").send({ orderItems: [{ product: mug._id.toString(), qty: 1 }] });
+   assert.equal(q.body.currency, "EUR");
+   assert.deepEqual(q.body.charge, { currency: "EUR", rate: 1, amount: q.body.totalPrice });
+   assert.equal((await request(app).get("/api/config/paypal")).body.currency, "EUR");
+  } finally {
+   await api()
+    .put("/api/settings/admin")
+    .set(auth(adminToken))
+    .send({ storeName: "My Store", displayCurrency: "USD", chargeCurrency: "USD", exchangeRate: 1 });
+  }
+  assert.equal((await request(app).get("/api/settings")).body.storeName, "My Store");
+ });
+});
+
+// ---- Money: AED shown, USD charged ----
+describe("display and charge currencies", () => {
+ const setCurrencies = (body) => api().put("/api/settings/admin").set(auth(adminToken)).send(body);
+
+ test("the quote converts AED to USD in cents, and PayPal is asked for exactly that", async () => {
+  await Product.updateOne({ _id: mug._id }, { countInStock: 5 });
+  await setCurrencies({ displayCurrency: "AED", chargeCurrency: "USD", exchangeRate: 3.6725 });
+  try {
+   const q = await api().post("/api/orders/quote").send({ orderItems: [{ product: mug._id.toString(), qty: 2 }] });
+   assert.equal(q.status, 200);
+   // 51.00 + 10.00 shipping + 5.10 tax = AED 66.10; 6610 / 3.6725 = 1799.86 -> USD 18.00
+   assert.equal(q.body.currency, "AED");
+   assert.equal(q.body.totalPrice, 66.1);
+   assert.deepEqual(q.body.charge, { currency: "USD", rate: 3.6725, amount: 18 });
+
+   const one = await api().post("/api/orders/quote").send({ orderItems: [{ product: mug._id.toString(), qty: 1 }] });
+   // 25.50 + 10 + 2.55 = AED 38.05; 3805 / 3.6725 = 1036.08 -> USD 10.36
+   assert.equal(one.body.charge.amount, 10.36);
+
+   const order = await placeOrder(aliceToken, [{ product: mug._id.toString(), qty: 2 }]);
+   assert.equal(order.status, 201);
+   assert.equal(order.body.currency, "AED");
+   assert.equal(order.body.chargeCurrency, "USD");
+   assert.equal(order.body.exchangeRate, 3.6725);
+   assert.equal(order.body.chargeTotal, 18);
+
+   const start = await api().post(`/api/orders/${order.body._id}/paypal`).set(auth(aliceToken));
+   assert.equal(start.status, 201);
+   assert.deepEqual(paypal.orders.get(start.body.id).purchase_units[0].amount, {
+    currency_code: "USD",
+    value: "18.00",
+   });
+
+   // A later rate change does not change an order already placed.
+   await setCurrencies({ exchangeRate: 4 });
+   approve(start.body.id);
+   const paid = await api().post(`/api/orders/${order.body._id}/paypal/capture`).set(auth(aliceToken));
+   assert.equal(paid.status, 200, JSON.stringify(paid.body));
+   assert.equal(paid.body.chargeTotal, 18);
+  } finally {
+   await setCurrencies({ displayCurrency: "USD", chargeCurrency: "USD", exchangeRate: 1 });
+  }
+ });
+});
+
+// ---- Product types, drafts, manual payment, downloads, reviews ----
+describe("product types and manual payment", () => {
+ let ebook, logo, bracelet, draft;
+ const DIGITAL_NAME = "file-1-0123456789ab.pdf";
+ const DIGITAL_BODY = "%PDF-1.4 test ebook";
+
+ before(async () => {
+  fs.writeFileSync(path.join(privateTmp, DIGITAL_NAME), DIGITAL_BODY);
+  const base = { user: admin._id, image: "/images/x.jpg", brand: "B", category: "C", description: "D" };
+  [ebook, logo, bracelet, draft] = await Product.create([
+   { ...base, name: "Ebook", price: 20, type: "digital", digitalFile: { storedName: DIGITAL_NAME, originalName: "ebook.pdf", size: DIGITAL_BODY.length } },
+   { ...base, name: "Logo design", price: 249, type: "service", serviceNote: "We will WhatsApp you within a day." },
+   { ...base, name: "Bracelet", price: 50, type: "external", externalUrl: "https://www.etsy.com/listing/1", externalLabel: "Etsy" },
+   { ...base, name: "Secret draft", price: 10, countInStock: 5, isPublished: false },
+  ]);
+ });
+
+ const order = (token, items, extra = {}) =>
+  api().post("/api/orders").set(auth(token)).send({ orderItems: items, paymentMethod: "Manual", contact, ...extra });
+ const markPaid = (id, token, note = "Transfer ref 123") =>
+  api().post(`/api/orders/${id}/mark-paid`).set(auth(token)).send({ note });
+ const linkFor = (orderId, itemId, token) =>
+  api().post(`/api/orders/${orderId}/items/${itemId}/download`).set(auth(token));
+
+ test("drafts are hidden from shoppers, visible to admins, and cannot be bought", async () => {
+  const list = await request(app).get("/api/products");
+  assert.ok(!list.body.products.some((p) => p.name === "Secret draft"));
+  assert.equal((await request(app).get(`/api/products/${draft._id}`)).status, 404);
+  const asAdmin = await request(app).get("/api/products").query({ drafts: "1" }).set(auth(adminToken));
+  assert.ok(asAdmin.body.products.some((p) => p.name === "Secret draft"));
+  const aliceTries = await request(app).get("/api/products").query({ drafts: "1" }).set(auth(aliceToken));
+  assert.ok(!aliceTries.body.products.some((p) => p.name === "Secret draft"));
+  assert.equal((await request(app).get(`/api/products/${draft._id}`).set(auth(adminToken))).status, 200);
+  const q = await api().post("/api/orders/quote").send({ orderItems: [{ product: draft._id.toString(), qty: 1 }] });
+  assert.equal(q.status, 400);
+ });
+
+ test("external products cannot be bought here; digital is one per order; files stay private", async () => {
+  const ext = await api().post("/api/orders/quote").send({ orderItems: [{ product: bracelet._id.toString(), qty: 1 }] });
+  assert.equal(ext.status, 400);
+  assert.match(ext.body.message, /Etsy/);
+  const two = await api().post("/api/orders/quote").send({ orderItems: [{ product: ebook._id.toString(), qty: 2 }] });
+  assert.equal(two.status, 400);
+  const detail = await request(app).get(`/api/products/${ebook._id}`);
+  assert.deepEqual(detail.body.digitalFile, { originalName: "ebook.pdf", size: DIGITAL_BODY.length });
+  assert.equal((await request(app).get(`/private/${DIGITAL_NAME}`)).status, 404);
+  assert.equal((await request(app).get(`/uploads/${DIGITAL_NAME}`)).status, 404);
+ });
+
+ test("no shipping without physical items: contact details are asked for instead", async () => {
+  const q = await api().post("/api/orders/quote").send({ orderItems: [{ product: logo._id.toString(), qty: 1 }] });
+  assert.equal(q.body.requiresShipping, false);
+  assert.equal(q.body.shippingPrice, 0); // 249 is over the threshold anyway; see next line
+  const cheap = await api().post("/api/orders/quote").send({ orderItems: [{ product: ebook._id.toString(), qty: 1 }] });
+  assert.equal(cheap.body.shippingPrice, 0); // 20 is under the threshold, but nothing ships
+  assert.equal(cheap.body.totalPrice, 22); // 20 + 10% tax
+
+  const noContact = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }], { contact: undefined });
+  assert.equal(noContact.status, 400);
+  const badPhone = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }], { contact: { ...contact, whatsapp: "call me" } });
+  assert.equal(badPhone.status, 400);
+  const ok = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }]);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.requiresShipping, false);
+  assert.deepEqual(ok.body.contact, contact);
+
+  // Physical items still need an address.
+  const physical = await order(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
+  assert.equal(physical.status, 400);
+  assert.match(physical.body.message, /shipping address/);
+ });
+
+ test("a manual order is marked paid only by an admin, with a note, and alerts Telegram", async () => {
+  const sent = telegram.length;
+  const { body: o } = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }]);
+  assert.match(telegram.at(-1)?.text ?? "", /New order/);
+  assert.equal(telegram.at(-1).chat_id, "42");
+
+  assert.equal((await markPaid(o._id, aliceToken)).status, 403);
+  assert.equal((await markPaid(o._id, bobToken)).status, 403);
+  assert.equal((await markPaid(o._id, adminToken, "")).status, 400);
+  // PayPal routes refuse a manual order.
+  assert.equal((await api().post(`/api/orders/${o._id}/paypal`).set(auth(aliceToken))).status, 400);
+
+  const before = await api().get(`/api/orders/${o._id}`).set(auth(aliceToken));
+  assert.equal(before.body.afterPayment, null);
+
+  const paid = await markPaid(o._id, adminToken, "Bank transfer ref 9981");
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  assert.equal(paid.body.isPaid, true);
+  assert.equal(paid.body.paymentResult.method, "manual");
+  assert.equal(paid.body.paymentResult.note, "Bank transfer ref 9981");
+  assert.equal(paid.body.paymentResult.markedBy, admin._id.toString());
+  assert.equal((await markPaid(o._id, adminToken)).status, 400);
+  assert.match(telegram.at(-1).text, /Paid/);
+  assert.equal(telegram.length, sent + 2);
+
+  // The service note shows once paid.
+  const after = await api().get(`/api/orders/${o._id}`).set(auth(aliceToken));
+  assert.deepEqual(after.body.afterPayment.serviceNotes, [
+   { name: "Logo design", note: "We will WhatsApp you within a day." },
+  ]);
+
+  // A PayPal order cannot be marked paid by hand.
+  const pp = await placeOrder(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
+  assert.equal((await markPaid(pp.body._id, adminToken)).status, 400);
+ });
+
+ test("a manual order of a physical item takes stock when marked paid", async () => {
+  await Product.updateOne({ _id: lamp._id }, { countInStock: 2 });
+  const o = await order(aliceToken, [{ product: lamp._id.toString(), qty: 2 }], { contact: undefined, shippingAddress });
+  assert.equal(o.status, 201);
+  await Product.updateOne({ _id: lamp._id }, { countInStock: 1 });
+  assert.equal((await markPaid(o.body._id, adminToken)).status, 409);
+  await Product.updateOne({ _id: lamp._id }, { countInStock: 2 });
+  assert.equal((await markPaid(o.body._id, adminToken)).status, 200);
+  assert.equal((await Product.findById(lamp._id)).countInStock, 0);
+ });
+
+ test("digital files: no link before payment, for another user, or after expiry; downloads logged", async () => {
+  const { body: o } = await order(aliceToken, [{ product: ebook._id.toString(), qty: 1 }]);
+  const itemId = o.orderItems[0]._id;
+
+  // Before payment.
+  const early = await linkFor(o._id, itemId, aliceToken);
+  assert.equal(early.status, 403);
+  assert.match(early.body.message, /once the order is paid/);
+
+  await markPaid(o._id, adminToken);
+
+  // Another user (and an admin) cannot get a link to Alice's file.
+  assert.equal((await linkFor(o._id, itemId, bobToken)).status, 403);
+  assert.equal((await linkFor(o._id, itemId, adminToken)).status, 403);
+
+  const link = await linkFor(o._id, itemId, aliceToken);
+  assert.equal(link.status, 201, JSON.stringify(link.body));
+  assert.match(link.body.url, /^\/api\/downloads\/[\w-]+\.[\w-]+\.[\w-]+$/);
+
+  // The link is no good to anyone else, logged in or not.
+  assert.equal((await request(app).get(link.body.url)).status, 401);
+  assert.equal((await request(app).get(link.body.url).set(auth(bobToken))).status, 403);
+
+  const logsBefore = await DownloadLog.countDocuments();
+  const file = await request(app).get(link.body.url).set(auth(aliceToken)).buffer(true);
+  assert.equal(file.status, 200);
+  assert.equal(file.text ?? file.body.toString(), DIGITAL_BODY);
+  assert.match(file.headers["content-disposition"], /^attachment; filename="?ebook\.pdf"?$/);
+  assert.match(file.headers["cache-control"], /no-store/);
+  assert.equal(await DownloadLog.countDocuments(), logsBefore + 1);
+  const log = await DownloadLog.findOne().sort({ createdAt: -1 });
+  assert.equal(log.user.toString(), alice._id.toString());
+  assert.equal(log.order.toString(), o._id);
+
+  // After expiry.
+  const expired = signDownloadToken({ orderId: o._id, itemId, userId: alice._id }, -10);
+  const late = await request(app).get(`/api/downloads/${expired}`).set(auth(aliceToken));
+  assert.equal(late.status, 403);
+  assert.match(late.body.message, /expired/);
+  // A tampered link.
+  const tampered = link.body.url.slice(0, -2) + (link.body.url.endsWith("AA") ? "BB" : "AA");
+  assert.equal((await request(app).get(tampered).set(auth(aliceToken))).status, 403);
+  // A download link is not a login.
+  const asLogin = await request(app).get("/api/users/profile").set("Cookie", `jwt=${link.body.url.split("/").pop()}`);
+  assert.equal(asLogin.status, 401);
+  assert.equal(await DownloadLog.countDocuments(), logsBefore + 1);
+ });
+
+ test("reviews only from buyers with a paid order for that product", async () => {
+  const review = (token, product) =>
+   api().post(`/api/products/${product._id}/reviews`).set(auth(token)).send({ rating: 5, comment: "Great" });
+
+  // Bob never ordered the ebook.
+  const bobTry = await review(bobToken, ebook);
+  assert.equal(bobTry.status, 403);
+  assert.match(bobTry.body.message, /bought and paid/);
+
+  // An unpaid order is not enough.
+  await order(bobToken, [{ product: ebook._id.toString(), qty: 1 }]);
+  assert.equal((await review(bobToken, ebook)).status, 403);
+  assert.equal((await request(app).get(`/api/products/${ebook._id}`).set(auth(bobToken))).body.canReview, false);
+
+  // Alice paid for the ebook above.
+  assert.equal((await request(app).get(`/api/products/${ebook._id}`).set(auth(aliceToken))).body.canReview, true);
+  assert.equal((await review(aliceToken, ebook)).status, 201);
+  assert.equal((await review(aliceToken, ebook)).status, 400); // once each
+  assert.equal((await request(app).get(`/api/products/${ebook._id}`).set(auth(aliceToken))).body.canReview, false);
+ });
+
+ test("a payment method that is switched off cannot be used", async () => {
+  await api().put("/api/settings/admin").set(auth(adminToken)).send({ paymentMethods: { paypal: true, manual: false } });
+  try {
+   const res = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }]);
+   assert.equal(res.status, 400);
+   assert.match(res.body.message, /payment method/);
+  } finally {
+   await api().put("/api/settings/admin").set(auth(adminToken)).send({ paymentMethods: { paypal: true, manual: true } });
+  }
+ });
+
+ test("admins can upload a digital file and attach it; others cannot", async () => {
+  const up = (token) =>
+   api().post("/api/upload/digital").set(auth(token)).attach("file", Buffer.from("zipdata"), "pack.zip");
+  assert.equal((await up(aliceToken)).status, 403);
+  const exe = await api().post("/api/upload/digital").set(auth(adminToken)).attach("file", Buffer.from("MZ"), "run.exe");
+  assert.equal(exe.status, 400);
+  const res = await up(adminToken);
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.equal(res.body.originalName, "pack.zip");
+  assert.ok(fs.existsSync(path.join(privateTmp, res.body.storedName)));
+
+  const draftDigital = await api().post("/api/products").set(auth(adminToken));
+  assert.equal(draftDigital.body.isPublished, false);
+  const p = draftDigital.body;
+  const fields = { name: "Pack", price: 9, image: "/images/x.jpg", brand: "B", category: "C", description: "D", type: "digital" };
+  // Publishing a digital product without its file is refused.
+  const noFile = await api().put(`/api/products/${p._id}`).set(auth(adminToken)).send({ ...fields, isPublished: true });
+  assert.equal(noFile.status, 400);
+  const forged = await api().put(`/api/products/${p._id}`).set(auth(adminToken)).send({ ...fields, digitalFile: { storedName: "../../etc/passwd" } });
+  assert.equal(forged.status, 400);
+  const ok = await api()
+   .put(`/api/products/${p._id}`)
+   .set(auth(adminToken))
+   .send({ ...fields, isPublished: true, digitalFile: res.body });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body.digitalFile, { originalName: "pack.zip", size: 7 });
  });
 });

@@ -1,8 +1,11 @@
 import { Link } from "react-router";
 import { Card } from "react-bootstrap";
 import Rating from "./Rating";
+import useStore from "../hooks/useStore";
+import { formatPrice } from "../utils/format";
 
 const Product = ({ product }) => {
+ const { displayCurrency } = useStore();
  return (
   <Card className='my-3 p-3 rounded'>
    <Link to={`/product/${product._id}`}>
@@ -20,7 +23,7 @@ const Product = ({ product }) => {
      <Rating value={product.rating} text={`${product.numReviews} reviews`} />
     </Card.Text>
 
-    <Card.Text as='h3'>${product.price}</Card.Text>
+    <Card.Text as='h3'>{formatPrice(product.price, displayCurrency)}</Card.Text>
    </Card.Body>
   </Card>
  );

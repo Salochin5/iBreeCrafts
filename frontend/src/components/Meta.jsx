@@ -1,14 +1,15 @@
+import useStore from "../hooks/useStore";
+
 // React 19 moves <title> and <meta> rendered anywhere into <head>.
-const Meta = ({
- title = "Welcome to iBreeCrafts",
- description = "Style Every Moves",
- keywords = "styled beadworks, crafted artworks, cheap cosmetics",
-}) => {
+// `title` is the page's own title; the store name is added from settings.
+const Meta = ({ title, description, keywords }) => {
+ const { storeName, tagline } = useStore();
+ const full = title ? (storeName ? `${title} | ${storeName}` : title) : storeName;
  return (
   <>
-   <title>{title}</title>
-   <meta name='description' content={description} />
-   <meta name='keywords' content={keywords} />
+   <title>{full}</title>
+   <meta name='description' content={description ?? tagline} />
+   {keywords && <meta name='keywords' content={keywords} />}
   </>
  );
 };

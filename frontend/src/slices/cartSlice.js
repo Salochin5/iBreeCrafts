@@ -10,9 +10,10 @@ const read = (key, fallback) => {
  }
 };
 
-export const saveCart = ({ cartItems, shippingAddress, paymentMethod }) => {
+export const saveCart = ({ cartItems, shippingAddress, contactDetails, paymentMethod }) => {
  localStorage.setItem("cartItems", JSON.stringify(cartItems));
  localStorage.setItem("shippingAddress", JSON.stringify(shippingAddress));
+ localStorage.setItem("contactDetails", JSON.stringify(contactDetails));
  if (paymentMethod) {
   localStorage.setItem("paymentMethod", JSON.stringify(paymentMethod));
  } else {
@@ -25,10 +26,12 @@ const cartSlice = createSlice({
  initialState: () => ({
   cartItems: read("cartItems", []),
   shippingAddress: read("shippingAddress", {}),
+  // Name, email and WhatsApp, for orders where nothing ships.
+  contactDetails: read("contactDetails", {}),
   paymentMethod: read("paymentMethod", null),
  }),
  reducers: {
-  // item: { product, name, image, price, countInStock, qty }. The price is
+  // item: { product, name, image, price, type, countInStock, qty }. The price is
   // only for display; totals always come from the server's quote.
   addToCart(state, { payload: item }) {
    const i = state.cartItems.findIndex((x) => x.product === item.product);
@@ -45,6 +48,9 @@ const cartSlice = createSlice({
   saveShippingAddress(state, { payload }) {
    state.shippingAddress = payload;
   },
+  saveContactDetails(state, { payload }) {
+   state.contactDetails = payload;
+  },
   savePaymentMethod(state, { payload }) {
    state.paymentMethod = payload;
   },
@@ -59,6 +65,7 @@ export const {
  setCartQty,
  removeFromCart,
  saveShippingAddress,
+ saveContactDetails,
  savePaymentMethod,
  clearCartItems,
 } = cartSlice.actions;

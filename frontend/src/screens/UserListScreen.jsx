@@ -18,7 +18,7 @@ const UserListScreen = () => {
 
  return (
   <>
-   <Meta title='Users | iBreeCrafts Admin' />
+   <Meta title='Admin: Users' />
    <h1>USERS</h1>
    {errorDelete && <Message variant='danger'>{errorMessage(errorDelete)}</Message>}
    {isLoading ? (

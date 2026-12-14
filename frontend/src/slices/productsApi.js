@@ -5,9 +5,9 @@ const LIST = { type: "Product", id: "LIST" };
 export const productsApi = apiSlice.injectEndpoints({
  endpoints: (builder) => ({
   getProducts: builder.query({
-   query: ({ keyword = "", pageNumber = 1 } = {}) => ({
+   query: ({ keyword = "", pageNumber = 1, drafts = false } = {}) => ({
     url: "/api/products",
-    params: { keyword, pageNumber },
+    params: { keyword, pageNumber, ...(drafts ? { drafts: 1 } : {}) },
    }),
    providesTags: [LIST],
   }),
@@ -50,6 +50,10 @@ export const productsApi = apiSlice.injectEndpoints({
     LIST,
    ],
   }),
+  // Admin: a file for a digital product (kept private on the server).
+  uploadDigitalFile: builder.mutation({
+   query: (formData) => ({ url: "/api/upload/digital", method: "POST", body: formData }),
+  }),
   uploadProductImage: builder.mutation({
    query: (formData) => ({
     url: "/api/upload",
@@ -70,4 +74,5 @@ export const {
  useDeleteProductMutation,
  useCreateReviewMutation,
  useUploadProductImageMutation,
+ useUploadDigitalFileMutation,
 } = productsApi;

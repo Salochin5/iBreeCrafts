@@ -1,7 +1,10 @@
+import { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router";
 import { Container } from "react-bootstrap";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
+import Loader from "./components/Loader";
+import StoreTheme from "./components/StoreTheme";
 import { PrivateRoute, AdminRoute } from "./components/RouteGuards";
 import HomeScreen from "./screens/HomeScreen";
 import ProductScreen from "./screens/ProductScreen";
@@ -13,18 +16,23 @@ import ShippingScreen from "./screens/ShippingScreen";
 import PaymentScreen from "./screens/PaymentScreen";
 import PlaceOrderScreen from "./screens/PlaceOrderScreen";
 import OrderScreen from "./screens/OrderScreen";
-import UserListScreen from "./screens/UserListScreen";
-import UserEditScreen from "./screens/UserEditScreen";
-import ProductListScreen from "./screens/ProductListScreen";
-import ProductEditScreen from "./screens/ProductEditScreen";
-import OrderListScreen from "./screens/OrderListScreen";
+
+// Admin screens load only when an admin opens them.
+const UserListScreen = lazy(() => import("./screens/UserListScreen"));
+const UserEditScreen = lazy(() => import("./screens/UserEditScreen"));
+const ProductListScreen = lazy(() => import("./screens/ProductListScreen"));
+const ProductEditScreen = lazy(() => import("./screens/ProductEditScreen"));
+const OrderListScreen = lazy(() => import("./screens/OrderListScreen"));
+const SettingsScreen = lazy(() => import("./screens/SettingsScreen"));
 
 function App() {
  return (
   <>
+   <StoreTheme />
    <Header />
    <main className='py-3'>
     <Container>
+     <Suspense fallback={<Loader />}>
      <Routes>
       <Route path='/' element={<HomeScreen />} />
       <Route path='/search/:keyword' element={<HomeScreen />} />
@@ -50,8 +58,10 @@ function App() {
        <Route path='/admin/productlist/:pageNumber' element={<ProductListScreen />} />
        <Route path='/admin/product/:id/edit' element={<ProductEditScreen />} />
        <Route path='/admin/orderlist' element={<OrderListScreen />} />
+       <Route path='/admin/settings' element={<SettingsScreen />} />
       </Route>
      </Routes>
+     </Suspense>
     </Container>
    </main>
    <Footer />

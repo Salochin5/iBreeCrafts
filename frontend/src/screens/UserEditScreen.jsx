@@ -110,7 +110,7 @@ const UserEditScreen = () => {
 
  return (
   <>
-   <Meta title='Edit User | iBreeCrafts Admin' />
+   <Meta title='Admin: Edit User' />
    <Link to='/admin/userlist' className='btn btn-light my-3'>
     Go Back
    </Link>
