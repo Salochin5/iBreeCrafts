@@ -1,7 +1,9 @@
 // Runs the real app for the Playwright smoke test: production mode (built
 // frontend, Secure cookies, CSP) on an in-memory MongoDB seeded from
 // backend/data. PayPal is never called: the browser test stubs the SDK.
+// M-Pesa goes to a fake Daraja below, where every prompt is paid at once.
 import crypto from "node:crypto";
+import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +30,47 @@ Object.assign(process.env, {
  LOGIN_RATE_LIMIT: "100",
 });
 
+// ---- Fake Daraja: accepts every prompt and reports it paid ----
+let pushes = 0;
+const daraja = http.createServer((req, res) => {
+ const send = (body) => {
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+ };
+ let raw = "";
+ req.on("data", (c) => (raw += c));
+ req.on("end", () => {
+  if (req.url.startsWith("/oauth/v1/generate")) {
+   return send({ access_token: "e2e-mpesa-token", expires_in: "3599" });
+  }
+  if (req.url === "/mpesa/stkpush/v1/processrequest") {
+   pushes++;
+   return send({
+    MerchantRequestID: `E2E-MR-${pushes}`,
+    CheckoutRequestID: `ws_CO_E2E_${pushes}`,
+    ResponseCode: "0",
+    ResponseDescription: "Success. Request accepted for processing",
+   });
+  }
+  if (req.url === "/mpesa/stkpushquery/v1/query") {
+   const { CheckoutRequestID } = JSON.parse(raw || "{}");
+   return send({ ResponseCode: "0", CheckoutRequestID, ResultCode: "0", ResultDesc: "Processed" });
+  }
+  res.writeHead(404);
+  res.end();
+ });
+});
+await new Promise((resolve) => daraja.listen(0, "127.0.0.1", resolve));
+Object.assign(process.env, {
+ MPESA_API_URL: `http://127.0.0.1:${daraja.address().port}`,
+ MPESA_CONSUMER_KEY: "e2e",
+ MPESA_CONSUMER_SECRET: "e2e",
+ MPESA_SHORTCODE: "174379",
+ MPESA_PASSKEY: "e2e",
+ MPESA_CALLBACK_URL: "https://shop.e2e.invalid",
+ MPESA_CALLBACK_SECRET: crypto.randomBytes(16).toString("hex"),
+});
+
 const { default: createApp } = await import("../app.js");
 const { default: users } = await import("../data/demoUsers.js");
 const { seedDemo, seedOffeet } = await import("../data/seed.js");
@@ -49,6 +92,7 @@ const server = createApp().listen(port, "127.0.0.1", () =>
 
 const stop = async () => {
  server.close();
+ daraja.close();
  await mongoose.disconnect();
  await mongo.stop();
  process.exit(0);

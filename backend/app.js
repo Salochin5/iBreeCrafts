@@ -9,6 +9,7 @@ import originCheck from "./middleware/originCheck.js";
 import { protect } from "./middleware/authMiddleware.js";
 import { getStoreSettings } from "./services/storeSettings.js";
 import { downloadFile } from "./controllers/orderController.js";
+import { mpesaCallback } from "./controllers/mpesaController.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 
 import productRoutes from "./routes/productRoutes.js";
@@ -49,6 +50,10 @@ const createApp = () => {
 
  app.use(express.json({ limit: "100kb" }));
  app.use(cookieParser());
+
+ // Safaricom posts payment results here (server to server, no Origin), so it
+ // comes before the origin check. The secret in the path guards it.
+ app.post("/api/mpesa/callback/:secret", mpesaCallback);
 
  // Anything that changes something must come from an allowed origin.
  app.use("/api", originCheck);

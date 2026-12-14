@@ -6,7 +6,7 @@ import Message from "../components/Message";
 import Loader from "../components/Loader";
 import CheckoutSteps from "../components/CheckoutSteps";
 import Meta from "../components/Meta";
-import { ChargeRow, DetailsBlock, OrderLines, SummaryRow } from "../components/OrderSummary";
+import { ChargeRow, DetailsBlock, MpesaRow, OrderLines, SummaryRow } from "../components/OrderSummary";
 import { clearCartItems, selectOrderLines } from "../slices/cartSlice";
 import { useCreateOrderMutation, useGetQuoteQuery } from "../slices/ordersApi";
 import { errorMessage, paymentLabel } from "../utils/format";
@@ -99,6 +99,9 @@ const PlaceOrderScreen = () => {
          <SummaryRow label='TOTAL' value={quote.totalPrice} currency={quote.currency} testId='total-price' />
          {cart.paymentMethod === "PayPal" && (
           <ChargeRow {...quote.charge} displayCurrency={quote.currency} />
+         )}
+         {cart.paymentMethod === "M-Pesa" && quote.mpesa && quote.mpesa.amount !== quote.totalPrice && (
+          <MpesaRow {...quote.mpesa} />
          )}
         </>
        )}

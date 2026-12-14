@@ -10,7 +10,8 @@ const FALLBACK = {
  displayCurrency: "",
  chargeCurrency: "",
  exchangeRate: 1,
- paymentMethods: { paypal: false, manual: false },
+ viewCurrencies: [],
+ paymentMethods: { paypal: false, manual: false, mpesa: false },
  manualPaymentInstructions: "",
  serviceFollowUp: "",
 };

@@ -217,3 +217,36 @@ Goal: one codebase that runs Offeet's own store and any client's store, with onl
   - `favicon.ico` is still the old one; replace it per store (not yet a setting).
   - Demo product images are placeholders.
   - E2b: the redesign.
+
+---
+
+# E3a: KES prices and M-Pesa (branch `e3a-kes-mpesa`)
+
+Goal: a store that sells in Kenyan shillings and takes M-Pesa, first for Duka Ya Majuu, and for any client store by settings alone.
+
+## 1. Currencies
+- Set `DISPLAY_CURRENCY=KES` (or in Admin > Settings). Prices are entered and charged in KES.
+- The exchange rate is only needed while PayPal is on. The only default left is the AED/USD peg; for any other pair, turning PayPal on without a rate is refused with a plain message.
+- "Other currencies" (`VIEW_CURRENCIES`, or Admin > Settings): up to 5 codes with a rate each. Buyers can switch prices to one while browsing; they are marked approximate, and cart, checkout and orders always show KES.
+
+## 2. M-Pesa (STK Push)
+- New payment method "M-Pesa". It can only be on with KES, and buyers only see it once the server has all the `MPESA_` keys.
+- On the order page the buyer enters a Safaricom number (07…, 01…, +254…). The server sends the prompt for the order total in whole shillings, rounded up (the quote and place-order page show that amount).
+- The order is marked paid only when Safaricom confirms it to our server:
+  - the callback (`/api/mpesa/callback/<secret>`, before the origin check, refused without the right secret) must carry the right amount, and our own STK query to Safaricom must say it succeeded;
+  - or the buyer's page asks the server to check (at most once every 5 seconds per prompt), which runs the same query. This covers a lost callback.
+- One prompt at a time per order (90 seconds), at most 10 per order. A cancelled, wrong-PIN or timed-out prompt shows a plain reason and the buyer can try again.
+- Paid twice (two prompts both paid): the first payment counts; the second is logged and sent to Telegram as "REFUND NEEDED".
+- Stock is taken when payment lands. If it ran out meanwhile, the order is still marked paid and Telegram says to source the item or refund.
+- Telegram's paid alert includes the M-Pesa receipt code.
+
+## 3. Fixed on the way
+- The search box was positioned absolutely in the navbar and covered the Cart link at 1280 px. It now sits in the navbar's normal flow, next to the currency picker.
+
+## 4. Tests
+- Playwright: a Kenyan shop flow at 390 and 1280 px. The admin switches the demo store to KES with M-Pesa, the buyer browses in USD, checks out with M-Pesa against a fake Daraja and downloads the file once paid. Screens 14 to 17 in `docs/e2a-screens`.
+- `backend/tests/mpesa.test.js`, against a fake Daraja: phone formats, Kenya-time timestamps, rounding, settings rules, the prompt body and password, callback and query paths, wrong secret, wrong amount, unconfirmed callback, cancelled prompt, owner checks, paying twice, stock running out.
+
+## Before taking real money
+- Sandbox first: create an app on developer.safaricom.co.ke, set `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`, keep the test shortcode and passkey from `.env.example`, set `MPESA_CALLBACK_URL` to the store's public https address and a random `MPESA_CALLBACK_SECRET`, then pay a test order from a sandbox number.
+- Going live needs a Paybill or Till from Safaricom and their production keys (`MPESA_ENV=production`).

@@ -10,7 +10,7 @@ import { savePaymentMethod } from "../slices/cartSlice";
 import useStore from "../hooks/useStore";
 import { PAYMENT_LABELS } from "../utils/format";
 
-const METHOD_KEYS = { PayPal: "paypal", Manual: "manual" };
+const METHOD_KEYS = { "M-Pesa": "mpesa", PayPal: "paypal", Manual: "manual" };
 
 const PaymentScreen = () => {
  const cart = useSelector((state) => state.cart);

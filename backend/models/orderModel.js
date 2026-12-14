@@ -22,6 +22,25 @@ orderItemSchema.virtual("lineTotal").get(function () {
  return (Math.round(this.price * 100) * this.qty) / 100;
 });
 
+// One M-Pesa prompt sent to the buyer's phone (STK Push) and how it ended.
+const mpesaRequestSchema = new mongoose.Schema(
+ {
+  checkoutRequestId: { type: String, required: true },
+  merchantRequestId: { type: String },
+  phone: { type: String, required: true },
+  amount: { type: Number, required: true },
+  requestedAt: { type: Date, required: true },
+  // pending | paid | failed
+  state: { type: String, default: "pending" },
+  resultCode: { type: Number },
+  resultDesc: { type: String },
+  receipt: { type: String },
+  // Last time we asked Safaricom about it (at most every few seconds).
+  checkedAt: { type: Date },
+ },
+ { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
  {
   user: {
@@ -57,6 +76,8 @@ const orderSchema = new mongoose.Schema(
   },
   // The PayPal order the server created for this order (POST /:id/paypal).
   paypalOrderId: { type: String },
+  // M-Pesa prompts sent for this order, newest last.
+  mpesaRequests: { type: [mpesaRequestSchema], default: undefined },
   // Set while a capture is running, so two captures cannot run at once.
   captureStartedAt: { type: Date },
   paymentResult: {
@@ -65,8 +86,11 @@ const orderSchema = new mongoose.Schema(
    status: { type: String },
    update_time: { type: String },
    email_address: { type: String },
-   // "paypal" or "manual" (marked paid by an admin, with a note).
+   // "paypal", "mpesa" or "manual" (marked paid by an admin, with a note).
    method: { type: String },
+   // M-Pesa: the receipt code the buyer gets by SMS, and the paying number.
+   receipt: { type: String },
+   phone: { type: String },
    note: { type: String },
    markedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
@@ -121,6 +145,8 @@ orderSchema.index(
   partialFilterExpression: { "paymentResult.id": { $type: "string" } },
  }
 );
+
+orderSchema.index({ "mpesaRequests.checkoutRequestId": 1 }, { sparse: true });
 
 const Order = mongoose.model("Order", orderSchema);
 

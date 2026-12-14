@@ -23,6 +23,14 @@ export const ChargeRow = ({ currency, amount, rate, displayCurrency }) =>
   </ListGroup.Item>
  ) : null;
 
+// What M-Pesa will ask for: the total in whole shillings, rounded up.
+export const MpesaRow = ({ amount, currency }) =>
+ amount != null ? (
+  <ListGroup.Item className='small text-muted'>
+   M-Pesa charges <strong data-testid='mpesa-total'>{formatPrice(amount, currency)}</strong>
+  </ListGroup.Item>
+ ) : null;
+
 export const OrderLines = ({ lines, currency, renderExtra }) => (
  <ListGroup variant='flush'>
   {lines.map((item) => (

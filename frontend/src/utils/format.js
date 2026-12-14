@@ -7,6 +7,7 @@ export const formatPrice = (amount, currency = "") =>
 export const PAYMENT_LABELS = {
  PayPal: "PayPal or card",
  Manual: "WhatsApp or bank transfer",
+ "M-Pesa": "M-Pesa",
 };
 
 export const paymentLabel = (method) => PAYMENT_LABELS[method] ?? method;

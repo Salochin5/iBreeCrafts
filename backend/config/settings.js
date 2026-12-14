@@ -34,6 +34,29 @@ export const telegramConfig = () => ({
  chatId: process.env.TELEGRAM_CHAT_ID || "",
 });
 
+// M-Pesa (Safaricom Daraja, Lipa na M-Pesa Online / STK Push). Server only.
+// Callbacks reach /api/mpesa/callback/<MPESA_CALLBACK_SECRET> on MPESA_CALLBACK_URL.
+export const mpesaConfig = () => {
+ const live = (process.env.MPESA_ENV || "sandbox").toLowerCase() === "production";
+ const shortcode = process.env.MPESA_SHORTCODE || "";
+ return {
+  live,
+  apiUrl:
+   process.env.MPESA_API_URL ||
+   (live ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke"),
+  consumerKey: process.env.MPESA_CONSUMER_KEY || "",
+  consumerSecret: process.env.MPESA_CONSUMER_SECRET || "",
+  shortcode,
+  passkey: process.env.MPESA_PASSKEY || "",
+  // CustomerPayBillOnline (Paybill) or CustomerBuyGoodsOnline (Till).
+  transactionType: process.env.MPESA_TRANSACTION_TYPE || "CustomerPayBillOnline",
+  // A Till number when it differs from the shortcode (Buy Goods); else the shortcode.
+  partyB: process.env.MPESA_PARTY_B || shortcode,
+  callbackUrl: (process.env.MPESA_CALLBACK_URL || "").replace(/\/+$/, ""),
+  callbackSecret: process.env.MPESA_CALLBACK_SECRET || "",
+ };
+};
+
 export const uploadDir = () => process.env.UPLOAD_DIR || "uploads";
 
 // Digital products live here. Never served statically.
@@ -62,11 +85,34 @@ export const PAYPAL_CURRENCIES = [
 
 const DEV_ORIGINS = ["http://localhost:3000", "http://localhost:5000"];
 
+// Currencies M-Pesa (Lipa na M-Pesa Online) charges in.
+export const MPESA_CURRENCY = "KES";
+
 const listFromEnv = (name) =>
  env(name)
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+
+// The one default rate we know (the AED/USD peg). Any other pair has no
+// default: it is only needed when PayPal is on, and validation says so.
+const defaultRate = (display, charge) => {
+ if (display === charge) return 1;
+ if (display === "AED" && charge === "USD") return 3.6725;
+ return null;
+};
+
+// VIEW_CURRENCIES=USD:129.5,AED:35.25 -> [{ code: "USD", rate: 129.5 }, ...]
+// rate = display-currency units per 1 of that currency. Display only.
+const viewCurrenciesFromEnv = () =>
+ listFromEnv("VIEW_CURRENCIES").map((pair) => {
+  const [code, rate] = pair.split(":").map((x) => x.trim());
+  const n = Number(rate);
+  if (!code || !Number.isFinite(n)) {
+   throw new Error(`VIEW_CURRENCIES must look like USD:129.5,AED:35.25, got "${pair}"`);
+  }
+  return { code: code.toUpperCase(), rate: n };
+ });
 
 /** Store settings as the environment gives them (before admin overrides). */
 export const envStoreSettings = () => {
@@ -91,10 +137,8 @@ export const envStoreSettings = () => {
   },
   displayCurrency,
   chargeCurrency,
-  exchangeRate: numberFromEnv(
-   "EXCHANGE_RATE",
-   displayCurrency === chargeCurrency ? 1 : 3.6725
-  ),
+  exchangeRate: numberFromEnv("EXCHANGE_RATE", defaultRate(displayCurrency, chargeCurrency)),
+  viewCurrencies: viewCurrenciesFromEnv(),
   taxRate: numberFromEnv("TAX_RATE", 0),
   shippingPrice: numberFromEnv("SHIPPING_PRICE", 0),
   freeShippingThreshold: numberFromEnv("FREE_SHIPPING_THRESHOLD", 0),
@@ -105,6 +149,7 @@ export const envStoreSettings = () => {
   paymentMethods: {
    paypal: boolFromEnv("PAYMENT_PAYPAL", true),
    manual: boolFromEnv("PAYMENT_MANUAL", true),
+   mpesa: boolFromEnv("PAYMENT_MPESA", false),
   },
   manualPaymentInstructions: env(
    "MANUAL_PAYMENT_INSTRUCTIONS",
@@ -201,11 +246,7 @@ export const validateStoreSettings = (s) => {
  if (!PAYPAL_CURRENCIES.includes(chargeCurrency)) {
   fail(`PayPal currency must be one of ${PAYPAL_CURRENCIES.join(", ")}`);
  }
- const exchangeRate = number(s.exchangeRate, "Exchange rate", { min: 0.000001, max: 1e6 });
- if (displayCurrency === chargeCurrency && exchangeRate !== 1) {
-  fail("Exchange rate must be 1 when both currencies are the same");
- }
-
+ 
  if (!Array.isArray(s.allowedOrigins)) fail("Allowed origins must be a list");
  const allowedOrigins = [];
  for (const o of s.allowedOrigins) {
@@ -218,10 +259,38 @@ export const validateStoreSettings = (s) => {
  const paymentMethods = {
   paypal: s.paymentMethods?.paypal === true,
   manual: s.paymentMethods?.manual === true,
+  mpesa: s.paymentMethods?.mpesa === true,
  };
- if (!paymentMethods.paypal && !paymentMethods.manual) {
+ if (!paymentMethods.paypal && !paymentMethods.manual && !paymentMethods.mpesa) {
   fail("At least one payment method must be on");
  }
+ // The rate only matters to PayPal. Without PayPal it may be left unset.
+ const rateMissing = s.exchangeRate === undefined || s.exchangeRate === null || s.exchangeRate === "";
+ let exchangeRate = null;
+ if (displayCurrency === chargeCurrency) {
+  exchangeRate = rateMissing ? 1 : number(s.exchangeRate, "Exchange rate", { min: 0.000001, max: 1e6 });
+  if (exchangeRate !== 1) fail("Exchange rate must be 1 when both currencies are the same");
+ } else if (!rateMissing) {
+  exchangeRate = number(s.exchangeRate, "Exchange rate", { min: 0.000001, max: 1e6 });
+ } else if (paymentMethods.paypal) {
+  fail(`Set the exchange rate (how many ${displayCurrency} make 1 ${chargeCurrency}) so PayPal can charge`);
+ }
+ if (paymentMethods.mpesa && displayCurrency !== MPESA_CURRENCY) {
+  fail(`M-Pesa charges in ${MPESA_CURRENCY}: set the display currency to ${MPESA_CURRENCY} to use it`);
+ }
+
+ if (s.viewCurrencies !== undefined && !Array.isArray(s.viewCurrencies)) {
+  fail("Other currencies must be a list");
+ }
+ const viewCurrencies = [];
+ for (const v of s.viewCurrencies ?? []) {
+  const code = text(v?.code, "Currency code", 3, { required: true }).toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) fail("Each other currency needs a 3-letter code, e.g. USD");
+  if (code === displayCurrency) fail(`${code} is already the display currency`);
+  if (viewCurrencies.some((x) => x.code === code)) fail(`${code} is listed twice`);
+  viewCurrencies.push({ code, rate: number(v?.rate, `Rate for ${code}`, { min: 0.000001, max: 1e6 }) });
+ }
+ if (viewCurrencies.length > 5) fail("At most 5 other currencies");
 
  return {
   storeName: text(s.storeName, "Store name", 60, { required: true }),
@@ -242,6 +311,7 @@ export const validateStoreSettings = (s) => {
   displayCurrency,
   chargeCurrency,
   exchangeRate,
+  viewCurrencies,
   taxRate: number(s.taxRate, "Tax rate", { max: 1 }),
   shippingPrice: number(s.shippingPrice, "Shipping price"),
   freeShippingThreshold: number(s.freeShippingThreshold, "Free shipping threshold"),

@@ -14,7 +14,7 @@ import {
 import { useGetProductDetailsQuery } from "../slices/productsApi";
 import { useGetQuoteQuery } from "../slices/ordersApi";
 import { errorMessage, formatPrice } from "../utils/format";
-import useStore from "../hooks/useStore";
+import useMoney from "../hooks/useMoney";
 
 // Physical: up to the stock. Services: up to 10. Downloads: one.
 const maxQty = (item) => {
@@ -30,7 +30,7 @@ const CartScreen = () => {
  const dispatch = useDispatch();
 
  const { cartItems } = useSelector((state) => state.cart);
- const { displayCurrency } = useStore();
+ const { displayCurrency, view } = useMoney();
  const lines = useSelector(selectOrderLines);
 
  // /cart/:id?qty=n adds the product, then settles on /cart.
@@ -136,6 +136,9 @@ const CartScreen = () => {
         <Message variant='danger'>{errorMessage(quoteError)}</Message>
        ) : (
         <span data-testid='cart-subtotal'>{formatPrice(quote?.itemsPrice, quote?.currency)}</span>
+       )}
+       {view && (
+        <div className='small text-muted'>The cart and checkout are in {displayCurrency}.</div>
        )}
       </ListGroup.Item>
       <ListGroup.Item>

@@ -142,3 +142,10 @@ h2 {
 .footer-links a {
  font-size: 1.3rem;
 }
+
+/* The browse-currency picker in the navbar: as wide as its code. */
+.currency-switcher {
+ width: auto;
+ min-width: 5.5rem;
+ flex: 0 0 auto;
+}
