@@ -145,7 +145,24 @@ const quoteOrder = asyncHandler(async (req, res) => {
  res.json(await priceOrder(res, req.body?.orderItems, await getStoreSettings()));
 });
 
-const cleanContact = (res, contact) => {
+export const cleanAddress = (res, shippingAddress) => {
+ if (
+  !shippingAddress ||
+  !["address", "city", "postalCode", "country"].every(
+   (k) => isNonEmptyString(shippingAddress[k]) && shippingAddress[k].length <= 200
+  )
+ ) {
+  badRequest(res, "A full shipping address is required");
+ }
+ return {
+  address: shippingAddress.address,
+  city: shippingAddress.city,
+  postalCode: shippingAddress.postalCode,
+  country: shippingAddress.country,
+ };
+};
+
+export const cleanContact = (res, contact) => {
  const name = contact?.name;
  const email = contact?.email;
  const whatsapp = typeof contact?.whatsapp === "string" ? contact.whatsapp.replace(/[\s()-]/g, "") : "";
@@ -177,20 +194,7 @@ const addOrderItems = asyncHandler(async (req, res) => {
 
  const details = {};
  if (quote.requiresShipping) {
-  if (
-   !shippingAddress ||
-   !["address", "city", "postalCode", "country"].every((k) =>
-    isNonEmptyString(shippingAddress[k])
-   )
-  ) {
-   badRequest(res, "A full shipping address is required");
-  }
-  details.shippingAddress = {
-   address: shippingAddress.address,
-   city: shippingAddress.city,
-   postalCode: shippingAddress.postalCode,
-   country: shippingAddress.country,
-  };
+  details.shippingAddress = cleanAddress(res, shippingAddress);
  } else {
   details.contact = cleanContact(res, contact);
  }

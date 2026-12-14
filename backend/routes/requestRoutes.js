@@ -1,0 +1,24 @@
+import express from "express";
+import {
+ createRequest,
+ getMyRequests,
+ getRequests,
+ getRequestById,
+ quoteRequest,
+ declineRequest,
+ cancelRequest,
+ orderRequest,
+} from "../controllers/requestController.js";
+import { protect, admin } from "../middleware/authMiddleware.js";
+
+const router = express.Router();
+
+router.route("/").post(protect, createRequest).get(protect, admin, getRequests);
+router.get("/mine", protect, getMyRequests);
+router.get("/:id", protect, getRequestById);
+router.put("/:id/quote", protect, admin, quoteRequest);
+router.put("/:id/decline", protect, admin, declineRequest);
+router.put("/:id/cancel", protect, cancelRequest);
+router.post("/:id/order", protect, orderRequest);
+
+export default router;

@@ -16,6 +16,8 @@ import ShippingScreen from "./screens/ShippingScreen";
 import PaymentScreen from "./screens/PaymentScreen";
 import PlaceOrderScreen from "./screens/PlaceOrderScreen";
 import OrderScreen from "./screens/OrderScreen";
+import RequestScreen from "./screens/RequestScreen";
+import RequestDetailsScreen from "./screens/RequestDetailsScreen";
 
 // Admin screens load only when an admin opens them.
 const UserListScreen = lazy(() => import("./screens/UserListScreen"));
@@ -24,6 +26,7 @@ const ProductListScreen = lazy(() => import("./screens/ProductListScreen"));
 const ProductEditScreen = lazy(() => import("./screens/ProductEditScreen"));
 const OrderListScreen = lazy(() => import("./screens/OrderListScreen"));
 const SettingsScreen = lazy(() => import("./screens/SettingsScreen"));
+const RequestListScreen = lazy(() => import("./screens/RequestListScreen"));
 
 function App() {
  return (
@@ -49,6 +52,8 @@ function App() {
        <Route path='/placeorder' element={<PlaceOrderScreen />} />
        <Route path='/order/:id' element={<OrderScreen />} />
        <Route path='/profile' element={<ProfileScreen />} />
+       <Route path='/request' element={<RequestScreen />} />
+       <Route path='/request/:id' element={<RequestDetailsScreen />} />
       </Route>
 
       <Route element={<AdminRoute />}>
@@ -59,6 +64,7 @@ function App() {
        <Route path='/admin/product/:id/edit' element={<ProductEditScreen />} />
        <Route path='/admin/orderlist' element={<OrderListScreen />} />
        <Route path='/admin/settings' element={<SettingsScreen />} />
+       <Route path='/admin/requests' element={<RequestListScreen />} />
       </Route>
      </Routes>
      </Suspense>

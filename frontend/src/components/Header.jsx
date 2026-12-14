@@ -4,13 +4,15 @@ import { Navbar, Nav, Container, NavDropdown } from "react-bootstrap";
 import SearchBox from "./SearchBox";
 import CurrencySwitcher from "./CurrencySwitcher";
 import useStore from "../hooks/useStore";
+import useMyRequestsBadge from "../hooks/useMyRequestsBadge";
 import { forgetLogin, useGetSessionQuery, useLogoutMutation } from "../slices/usersApi";
 
 const Header = () => {
  const dispatch = useDispatch();
  const navigate = useNavigate();
  const { data: userInfo } = useGetSessionQuery();
- const { storeName, logoUrl } = useStore();
+ const { storeName, logoUrl, productRequests } = useStore();
+ const quotedCount = useMyRequestsBadge(Boolean(userInfo && productRequests));
  const [logout] = useLogoutMutation();
 
  const logoutHandler = async () => {
@@ -40,6 +42,16 @@ const Header = () => {
       <SearchBox />
       <Nav className='align-items-lg-center'>
        <CurrencySwitcher />
+       {productRequests && (
+        <Nav.Link as={Link} to='/request'>
+         <i className='fas fa-globe-africa'></i> Request a product
+         {quotedCount > 0 && (
+          <span className='badge bg-warning text-dark ms-1' title='Prices waiting for you'>
+           {quotedCount}
+          </span>
+         )}
+        </Nav.Link>
+       )}
        <Nav.Link as={Link} to='/cart'>
         <i className='fas fa-shopping-cart'></i> Cart
        </Nav.Link>
@@ -65,6 +77,9 @@ const Header = () => {
          </NavDropdown.Item>
          <NavDropdown.Item as={Link} to='/admin/orderlist'>
           Orders
+         </NavDropdown.Item>
+         <NavDropdown.Item as={Link} to='/admin/requests'>
+          Requests
          </NavDropdown.Item>
          <NavDropdown.Item as={Link} to='/admin/settings'>
           Settings

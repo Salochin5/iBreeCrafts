@@ -6,12 +6,16 @@ const orderItemSchema = new mongoose.Schema(
   qty: { type: Number, required: true },
   image: { type: String, required: true },
   price: { type: Number, required: true },
-  // physical | digital | service (older orders: physical)
+  // physical | digital | service | request (older orders: physical)
   type: { type: String, default: "physical" },
+  // A catalogue product, or for type "request" the buyer's product request.
   product: {
    type: mongoose.Schema.Types.ObjectId,
-   required: true,
    ref: "Product",
+  },
+  request: {
+   type: mongoose.Schema.Types.ObjectId,
+   ref: "ProductRequest",
   },
  },
  { id: false, toJSON: { virtuals: true } }
