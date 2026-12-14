@@ -5,6 +5,7 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { useGetOrdersQuery } from "../slices/ordersApi";
 import { errorMessage, formatPrice, paymentLabel } from "../utils/format";
+import { statusLabel } from "../utils/tracking";
 
 const NotYet = () => <i className='fas fa-times' style={{ color: "red" }}></i>;
 
@@ -29,7 +30,7 @@ const OrderListScreen = () => {
        <th>TOTAL</th>
        <th>METHOD</th>
        <th>PAID</th>
-       <th>DELIVERED</th>
+       <th>STATUS</th>
        <th></th>
       </tr>
      </thead>
@@ -42,7 +43,7 @@ const OrderListScreen = () => {
         <td>{formatPrice(order.totalPrice, order.currency)}</td>
         <td>{paymentLabel(order.paymentMethod)}</td>
         <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
-        <td>{order.isDelivered ? order.deliveredAt.substring(0, 10) : <NotYet />}</td>
+        <td>{statusLabel(order)}</td>
         <td>
          <Button
           as={Link}

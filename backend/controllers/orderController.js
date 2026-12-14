@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import asyncHandler from "express-async-handler";
 import mongoose from "mongoose";
-import Order from "../models/orderModel.js";
+import Order, { ORDER_STATUSES } from "../models/orderModel.js";
 import Product from "../models/productModel.js";
 import DownloadLog from "../models/downloadLogModel.js";
 import { privateUploadDir } from "../config/settings.js";
@@ -46,7 +46,11 @@ export const alert = (send, order, user) => {
 // Price order lines from the database. Shared by order creation and the
 // quote, so both always agree. Refuses (400) bad lines; prices sent by the
 // browser are never read. All maths is in whole cents.
-const priceOrder = async (res, orderItems, settings) => {
+//
+// With delivery areas set, a shipped order pays its area's fee. The quote
+// may leave the area out (the cart page); then delivery is "pending" and not
+// in the total. Creating an order needs one (requireZone).
+const priceOrder = async (res, orderItems, settings, zoneName, { requireZone = false } = {}) => {
  if (!Array.isArray(orderItems) || orderItems.length === 0) {
   badRequest(res, "No order items");
  }
@@ -105,12 +109,21 @@ const priceOrder = async (res, orderItems, settings) => {
  }
 
  const requiresShipping = lines.some((l) => l.type === "physical");
- const { taxRate, freeShippingThreshold, shippingPrice } = settings;
+ const { taxRate, freeShippingThreshold, shippingPrice, deliveryZones = [] } = settings;
+ let deliveryZone = null;
+ let deliveryPending = false;
+ if (requiresShipping && deliveryZones.length > 0) {
+  const wanted = typeof zoneName === "string" ? zoneName.trim().toLowerCase() : "";
+  deliveryZone = wanted ? deliveryZones.find((z) => z.name.toLowerCase() === wanted) : null;
+  if (wanted && !deliveryZone) badRequest(res, "We don't deliver to that area; choose one from the list");
+  if (!deliveryZone && requireZone) badRequest(res, "Choose your delivery area");
+  deliveryPending = !deliveryZone;
+ }
  const thresholdCents = toCents(freeShippingThreshold);
  const shippingCents =
-  !requiresShipping || (thresholdCents > 0 && itemsCents >= thresholdCents)
+  !requiresShipping || deliveryPending || (thresholdCents > 0 && itemsCents >= thresholdCents)
    ? 0
-   : toCents(shippingPrice);
+   : toCents(deliveryZone ? deliveryZone.fee : shippingPrice);
  const taxCents = Math.round(itemsCents * taxRate);
  const totalCents = itemsCents + shippingCents + taxCents;
 
@@ -120,8 +133,10 @@ const priceOrder = async (res, orderItems, settings) => {
   currency: settings.displayCurrency,
   itemsPrice: fromCents(itemsCents),
   taxPrice: fromCents(taxCents),
-  shippingPrice: fromCents(shippingCents),
+  shippingPrice: deliveryPending ? null : fromCents(shippingCents),
   totalPrice: fromCents(totalCents),
+  deliveryZone,
+  deliveryPending,
   // Exactly what M-Pesa will be asked for: whole shillings, rounded up.
   mpesa: settings.paymentMethods.mpesa
    ? { currency: "KES", amount: Math.ceil(totalCents / 100) }
@@ -142,7 +157,9 @@ const priceOrder = async (res, orderItems, settings) => {
 // @route POST /api/orders/quote
 // @access Public
 const quoteOrder = asyncHandler(async (req, res) => {
- res.json(await priceOrder(res, req.body?.orderItems, await getStoreSettings()));
+ res.json(
+  await priceOrder(res, req.body?.orderItems, await getStoreSettings(), req.body?.deliveryZone)
+ );
 });
 
 export const cleanAddress = (res, shippingAddress) => {
@@ -181,10 +198,10 @@ export const cleanContact = (res, contact) => {
 // @route POST /api/orders
 // @access Private
 const addOrderItems = asyncHandler(async (req, res) => {
- const { orderItems, shippingAddress, paymentMethod, contact } = req.body ?? {};
+ const { orderItems, shippingAddress, paymentMethod, contact, deliveryZone } = req.body ?? {};
  const settings = await getStoreSettings();
 
- const quote = await priceOrder(res, orderItems, settings);
+ const quote = await priceOrder(res, orderItems, settings, deliveryZone, { requireZone: true });
 
  const methodKey = PAYMENT_METHODS[paymentMethod];
  const available = publicStoreSettings(settings).paymentMethods;
@@ -199,9 +216,11 @@ const addOrderItems = asyncHandler(async (req, res) => {
   details.contact = cleanContact(res, contact);
  }
 
- const { charge, mpesa, orderItems: lines, ...totals } = quote; // eslint-disable-line no-unused-vars
+ // eslint-disable-next-line no-unused-vars
+ const { charge, mpesa, orderItems: lines, deliveryZone: zone, deliveryPending, ...totals } = quote;
  const order = await Order.create({
   ...totals,
+  ...(zone ? { deliveryZone: zone } : {}),
   ...details,
   orderItems: lines.map(({ lineTotal, ...line }) => line), // eslint-disable-line no-unused-vars
   user: req.user._id,
@@ -641,6 +660,10 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
  if (order) {
   order.isDelivered = true;
   order.deliveredAt = Date.now();
+  if (order.requiresShipping !== false && order.status !== "delivered") {
+   order.status = "delivered";
+   order.tracking = [...(order.tracking ?? []), { status: "delivered", at: new Date(), by: req.user._id }];
+  }
 
   const updatedOrder = await order.save();
 
@@ -649,6 +672,51 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
   res.status(404);
   throw new Error("Order Not Found");
  }
+});
+
+// @desc Move a paid, shipped order along: processing -> shipped -> arrived ->
+//       out for delivery -> delivered. Never backwards. A note and an
+//       expected date are optional; the buyer sees both.
+// @route PUT /api/orders/:id/status
+// @access Private/Admin
+const updateOrderStatus = asyncHandler(async (req, res) => {
+ const { status, note, expectedBy } = req.body ?? {};
+ const order = await Order.findById(req.params.id);
+ if (!order) {
+  res.status(404);
+  throw new Error("Order Not Found");
+ }
+ if (order.requiresShipping === false) badRequest(res, "Nothing in this order ships, so it has no tracking");
+ if (!order.isPaid) badRequest(res, "Mark the order paid first");
+ if (!ORDER_STATUSES.includes(status)) badRequest(res, "Unknown status");
+ const current = ORDER_STATUSES.indexOf(order.status);
+ if (ORDER_STATUSES.indexOf(status) < current) {
+  badRequest(res, "An order can't go back a step");
+ }
+ const cleanNote = typeof note === "string" ? note.trim() : "";
+ if (cleanNote.length > 500) badRequest(res, "Keep the note under 500 characters");
+
+ if (expectedBy !== undefined) {
+  if (expectedBy === null || expectedBy === "") {
+   order.expectedBy = undefined;
+  } else {
+   const date = new Date(expectedBy);
+   if (typeof expectedBy !== "string" || Number.isNaN(date.getTime())) badRequest(res, "Expected date is not a date");
+   order.expectedBy = date;
+  }
+ }
+ if (status !== order.status || cleanNote) {
+  order.tracking = [
+   ...(order.tracking ?? []),
+   { status, at: new Date(), by: req.user._id, ...(cleanNote ? { note: cleanNote } : {}) },
+  ];
+ }
+ order.status = status;
+ if (status === "delivered" && !order.isDelivered) {
+  order.isDelivered = true;
+  order.deliveredAt = Date.now();
+ }
+ res.json(await order.save());
 });
 
 // @desc Get logged in user orders
@@ -678,6 +746,7 @@ export {
  createDownloadLink,
  downloadFile,
  updateOrderToDelivered,
+ updateOrderStatus,
  getMyOrders,
  getOrders,
 };

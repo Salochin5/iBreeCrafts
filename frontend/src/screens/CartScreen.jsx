@@ -58,7 +58,7 @@ const CartScreen = () => {
   data: quote,
   error: quoteError,
   isFetching: quoting,
- } = useGetQuoteQuery(lines, { skip: lines.length === 0 });
+ } = useGetQuoteQuery({ orderItems: lines }, { skip: lines.length === 0 });
 
  const checkoutHandler = () => {
   navigate("/login?redirect=shipping");

@@ -46,6 +46,11 @@ const SettingsForm = ({ settings }) => {
  const [others, setOthers] = useState(
   (settings.viewCurrencies ?? []).map((v) => `${v.code} ${v.rate}`).join("\n")
  );
+ const [zones, setZones] = useState(
+  (settings.deliveryZones ?? [])
+   .map((z) => `${z.name}, ${z.fee}, ${z.minDays === z.maxDays ? z.minDays : `${z.minDays}-${z.maxDays}`}`)
+   .join("\n")
+ );
  const [updateSettings, { isLoading, error, isSuccess }] = useUpdateSettingsMutation();
  const [uploadImage, { isLoading: uploading, error: uploadError }] = useUploadProductImageMutation();
 
@@ -78,6 +83,16 @@ const SettingsForm = ({ settings }) => {
     .map((line) => {
      const [code, rate] = line.split(/[\s=:]+/);
      return { code: (code ?? "").toUpperCase(), rate: Number(rate) };
+    }),
+   // "Nairobi, 200, 1-2" per line.
+   deliveryZones: zones
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+     const [name = "", fee = "", days = ""] = line.split(",").map((x) => x.trim());
+     const [minDays, maxDays = minDays] = days.split("-").map((x) => Number(x.trim()));
+     return { name, fee: fee === "" ? NaN : Number(fee), minDays, maxDays };
     }),
    taxRate: Number(s.taxRate),
    shippingPrice: Number(s.shippingPrice),
@@ -184,6 +199,20 @@ const SettingsForm = ({ settings }) => {
       onChange={set("freeShippingThreshold")}
       hint='Items total at which shipping is free; 0 = never free.'
      />
+     <Form.Group controlId='deliveryZones' className='mb-2'>
+      <Form.Label>Delivery areas</Form.Label>
+      <Form.Control
+       as='textarea'
+       rows={4}
+       placeholder={'Nairobi, 200, 1-2\nMombasa, 450, 2-4'}
+       value={zones}
+       onChange={(e) => setZones(e.target.value)}
+      />
+      <Form.Text muted>
+       One per line: area, fee, days (e.g. 1-2). With any set, buyers pick their area at checkout and pay its fee
+       instead of the shipping price above.
+      </Form.Text>
+     </Form.Group>
 
      <h2>Payments</h2>
      <Form.Check

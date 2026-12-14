@@ -149,3 +149,34 @@ h2 {
  min-width: 5.5rem;
  flex: 0 0 auto;
 }
+
+/* Order tracking steps: a simple progress line, wraps on phones. */
+.order-steps {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 0.25rem 0;
+ list-style: none;
+ padding: 0;
+ margin: 0 0 0.75rem;
+ font-size: 0.85rem;
+}
+.order-steps li {
+ color: var(--bs-secondary-color, #6c757d);
+ padding: 0.2rem 0.6rem 0.2rem 0;
+}
+.order-steps li::before {
+ content: "\25CB";
+ margin-right: 0.3rem;
+}
+.order-steps li.done {
+ color: var(--bs-success, #198754);
+ font-weight: 600;
+}
+.order-steps li.done::before {
+ content: "\25CF";
+}
+.order-steps li:not(:last-child)::after {
+ content: "\203A";
+ margin-left: 0.6rem;
+ color: var(--bs-secondary-color, #6c757d);
+}
