@@ -44,11 +44,11 @@ const ProductListScreen = () => {
    <Meta title='Admin: Products' />
    <Row className='align-items-center'>
     <Col>
-     <h1>PRODUCTS</h1>
+     <h1>Products</h1>
     </Col>
     <Col className='text-end'>
      <Button className='my-3' onClick={createProductHandler} disabled={loadingCreate}>
-      CREATE A PRODUCT <i className='fas fa-plus'></i>
+      Create a product <i className='fas fa-plus'></i>
      </Button>
     </Col>
    </Row>
@@ -96,14 +96,14 @@ const ProductListScreen = () => {
            as={Link}
            to={`/admin/product/${product._id}/edit`}
            variant='light'
-           className='btn-sm my-2'
+           className='btn-sm me-1'
            aria-label={`Edit ${product.name}`}
           >
            <i className='fas fa-edit'></i>
           </Button>
           <Button
            variant='danger'
-           className='btn-sm my-2'
+           className='btn-sm me-1'
            aria-label={`Delete ${product.name}`}
            onClick={() => deleteHandler(product._id)}
           >

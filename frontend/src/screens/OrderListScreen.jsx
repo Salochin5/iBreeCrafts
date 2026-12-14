@@ -15,7 +15,7 @@ const OrderListScreen = () => {
  return (
   <>
    <Meta title='Admin: Orders' />
-   <h1>ORDERS</h1>
+   <h1>Orders</h1>
    {isLoading ? (
     <Loader />
    ) : error ? (
@@ -49,7 +49,7 @@ const OrderListScreen = () => {
           as={Link}
           to={`/order/${order._id}`}
           style={{ backgroundColor: "#e69500" }}
-          className='btn-sm my-2'
+          className='btn-sm me-1'
          >
           DETAILS
          </Button>

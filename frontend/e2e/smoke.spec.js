@@ -80,8 +80,11 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  request,
 }, testInfo) => {
  const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
  const check = watch(page);
 
  let paypalSdkRequests = 0;
@@ -100,7 +103,9 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  const cards = page.locator(".card");
  await expect(cards).toHaveCount(9);
  await expect(cards.first()).toContainText("AED");
- await expect(page.locator(".carousel")).toBeVisible();
+ // The opening block: headline and the top-rated product.
+ await expect(page.locator(".hero h1")).toBeVisible();
+ await expect(page.locator(".hero-pic img")).toBeVisible();
  await page.waitForLoadState("networkidle");
  await shot("1-home");
 
@@ -108,7 +113,7 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  const firstCard = cards.first();
  const productName = (await firstCard.locator(".card-title").innerText()).trim();
  await firstCard.locator(".card-title").click();
- await expect(page.getByRole("heading", { name: productName, level: 2 })).toBeVisible();
+ await expect(page.getByRole("heading", { name: productName, level: 1 })).toBeVisible();
  await expect(page).toHaveTitle(`${productName} | Demo Store`);
  const productId = page.url().split("/product/")[1];
  const product = await (await request.get(`/api/products/${productId}`)).json();
@@ -219,8 +224,11 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
 
 test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
  const check = watch(page);
  let paypalSdkRequests = 0;
  await page.route(/^https:\/\/www\.(sandbox\.)?paypal\.com\/sdk\/js/, (route) => {
@@ -304,8 +312,11 @@ test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, test
 
 test("Kenyan shop: prices in KES, another currency to browse, paid by M-Pesa", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
  const check = watch(page);
  const admin = page.request;
  const headers = { Origin: ORIGIN };
@@ -382,8 +393,11 @@ test("Kenyan shop: prices in KES, another currency to browse, paid by M-Pesa", a
 
 test("Request a product from abroad: buyer asks, shop prices it, buyer orders and pays", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
  const check = watch(page);
  const admin = page.request;
  const headers = { Origin: ORIGIN };
@@ -467,8 +481,11 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
 
 test("Delivery areas and tracking: buyer picks a town, admin moves the order along", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
- const shot = (name) =>
-  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
  const check = watch(page);
  const admin = page.request;
  const headers = { Origin: ORIGIN };
@@ -561,4 +578,54 @@ test("Delivery areas and tracking: buyer picks a town, admin moves the order alo
   expect(back.status(), await back.text()).toBe(200);
   await admin.post("/api/users/logout", { headers });
  }
+});
+
+test("Night mode: the button switches the look and the store remembers it", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ // From the top, so the sticky header sits where a visitor sees it.
+ const shot = async (name) => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ };
+ const check = watch(page);
+ const html = page.locator("html");
+ // The header has one button for phones and one for wider screens.
+ const toggle = (name) => page.locator(".theme-toggle:visible").and(page.getByRole("button", { name }));
+
+ await page.goto("/");
+ await expect(page.locator(".hero h1")).toBeVisible();
+ await expect(html).not.toHaveAttribute("data-theme", "night");
+ await page.waitForLoadState("networkidle");
+ await toggle("Switch to night mode").click();
+ await expect(html).toHaveAttribute("data-theme", "night");
+ await expect(html).toHaveAttribute("data-bs-theme", "dark");
+ await expect(toggle("Switch to day mode")).toHaveAttribute("aria-pressed", "true");
+
+ // Still night after a reload: the choice is kept in this browser.
+ await page.reload();
+ await expect(html).toHaveAttribute("data-theme", "night");
+ await expect(page.locator("body")).toHaveCSS("background-color", "rgb(11, 14, 19)");
+ await page.waitForLoadState("networkidle");
+ await shot("25-night-home");
+
+ await page.locator(".card .card-title").first().click();
+ await expect(page.locator(".product-title")).toBeVisible();
+ await page.waitForLoadState("networkidle");
+ await shot("26-night-product");
+
+ await page.goto("/login");
+ await signIn(page, "admin@example.com");
+ await expect(page).toHaveURL(/\/$/);
+ await page.goto("/admin/productlist");
+ await expect(page.locator("table tbody tr").first()).toBeVisible();
+ await shot("27-night-admin-products");
+ await logout(page, "Admin User");
+
+ // Back to day, and day stays after a reload.
+ await toggle("Switch to day mode").click();
+ await expect(html).not.toHaveAttribute("data-theme", "night");
+ await page.reload();
+ await expect(html).not.toHaveAttribute("data-theme", "night");
+ await expect(page.locator("body")).toHaveCSS("background-color", "rgb(251, 246, 238)");
+ check();
 });

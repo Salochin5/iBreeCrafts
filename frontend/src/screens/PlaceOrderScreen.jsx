@@ -76,13 +76,13 @@ const PlaceOrderScreen = () => {
       )}
 
       <ListGroup.Item>
-       <h2>PAYMENT METHOD</h2>
-       <strong>METHOD : </strong>
+       <h2>Payment method</h2>
+       <strong>Method: </strong>
        {paymentLabel(cart.paymentMethod)}
       </ListGroup.Item>
 
       <ListGroup.Item>
-       <h2>ORDER ITEMS</h2>
+       <h2>Order items</h2>
        {quote ? <OrderLines lines={quote.orderItems} currency={quote.currency} /> : null}
       </ListGroup.Item>
      </ListGroup>
@@ -91,16 +91,16 @@ const PlaceOrderScreen = () => {
      <Card>
       <ListGroup variant='flush'>
        <ListGroup.Item>
-        <h2>ORDER SUMMARY</h2>
+        <h2>Order summary</h2>
        </ListGroup.Item>
        {quote && (
         <>
-         <SummaryRow label='ITEMS' value={quote.itemsPrice} currency={quote.currency} testId='items-price' />
+         <SummaryRow label='Items' value={quote.itemsPrice} currency={quote.currency} testId='items-price' />
          {quote.requiresShipping && (
-          <SummaryRow label='SHIPPING' value={quote.shippingPrice} currency={quote.currency} testId='shipping-price' />
+          <SummaryRow label='Shipping' value={quote.shippingPrice} currency={quote.currency} testId='shipping-price' />
          )}
-         <SummaryRow label='TAX' value={quote.taxPrice} currency={quote.currency} testId='tax-price' />
-         <SummaryRow label='TOTAL' value={quote.totalPrice} currency={quote.currency} testId='total-price' />
+         <SummaryRow label='Tax' value={quote.taxPrice} currency={quote.currency} testId='tax-price' />
+         <SummaryRow label='Total' value={quote.totalPrice} currency={quote.currency} testId='total-price' />
          {cart.paymentMethod === "PayPal" && (
           <ChargeRow {...quote.charge} displayCurrency={quote.currency} />
          )}

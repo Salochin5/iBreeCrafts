@@ -15,7 +15,7 @@ const Step = ({ enabled, to, children }) => (
 
 const CheckoutSteps = ({ step1, step2, step3, step4 }) => {
  return (
-  <Nav className='justify-content-center mb-4'>
+  <Nav className='checkout-steps justify-content-center'>
    <Step enabled={step1} to='/login'>
     Sign In
    </Step>

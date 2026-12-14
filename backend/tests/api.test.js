@@ -844,6 +844,7 @@ describe("store settings", () => {
    { contact: { instagram: "javascript:alert(1)" } },
    { allowedOrigins: ["https://other.example"] }, // would lock the admin out
    { storeName: "" },
+   { hero: { title: "x".repeat(81) } },
   ];
   for (const body of bad) {
    const res = await api().put("/api/settings/admin").set(auth(adminToken)).send(body);
@@ -872,6 +873,20 @@ describe("store settings", () => {
     .send({ storeName: "My Store", displayCurrency: "USD", chargeCurrency: "USD", exchangeRate: 1 });
   }
   assert.equal((await request(app).get("/api/settings")).body.storeName, "My Store");
+ });
+});
+
+describe("home page headline", () => {
+ test("an admin can set it and anyone sees it; empty clears it", async () => {
+  const hero = { title: "Shop the world.", highlight: "Delivered to your door.", text: "Prices in KES." };
+  const res = await api().put("/api/settings/admin").set(auth(adminToken)).send({ hero });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  try {
+   assert.deepEqual((await request(app).get("/api/settings")).body.hero, hero);
+  } finally {
+   await api().put("/api/settings/admin").set(auth(adminToken)).send({ hero: { title: "", highlight: "", text: "" } });
+  }
+  assert.deepEqual((await request(app).get("/api/settings")).body.hero, { title: "", highlight: "", text: "" });
  });
 });
 

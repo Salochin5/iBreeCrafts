@@ -1,11 +1,18 @@
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { Link, useNavigate } from "react-router";
 import { Navbar, Nav, Container, NavDropdown } from "react-bootstrap";
 import SearchBox from "./SearchBox";
 import CurrencySwitcher from "./CurrencySwitcher";
+import ThemeToggle from "./ThemeToggle";
+import BrandName from "./BrandName";
 import useStore from "../hooks/useStore";
 import useMyRequestsBadge from "../hooks/useMyRequestsBadge";
 import { forgetLogin, useGetSessionQuery, useLogoutMutation } from "../slices/usersApi";
+
+const CartCount = () => {
+ const count = useSelector((state) => state.cart.cartItems.reduce((n, i) => n + i.qty, 0));
+ return count > 0 ? <span className='count'>{count}</span> : null;
+};
 
 const Header = () => {
  const dispatch = useDispatch();
@@ -27,36 +34,36 @@ const Header = () => {
  };
 
  return (
-  <header>
-   <Navbar bg='dark' variant='dark' expand='lg' collapseOnSelect>
+  <header className='site-header'>
+   <Navbar expand='lg' collapseOnSelect className='site-nav'>
     <Container>
      <Navbar.Brand as={Link} to='/'>
-      {logoUrl ? (
-       <img src={logoUrl} alt={storeName} className='logo' />
-      ) : (
-       <span className='store-name'>{storeName}</span>
-      )}
+      <BrandName storeName={storeName} logoUrl={logoUrl} />
      </Navbar.Brand>
-     <Navbar.Toggle aria-controls='basic-navbar-nav' />
+     <div className='d-flex align-items-center gap-2 d-lg-none ms-auto'>
+      <ThemeToggle />
+      <Link to='/cart' className='icon-btn' aria-label='Open cart'>
+       <i className='fas fa-shopping-bag'></i>
+       <CartCount />
+      </Link>
+     </div>
+     <Navbar.Toggle aria-controls='basic-navbar-nav' className='ms-2' />
      <Navbar.Collapse id='basic-navbar-nav'>
-      <SearchBox />
-      <Nav className='align-items-lg-center'>
+      <SearchBox className='d-none d-lg-flex mx-lg-4' />
+      <Nav className='align-items-lg-center ms-auto gap-lg-1'>
        <CurrencySwitcher />
        {productRequests && (
-        <Nav.Link as={Link} to='/request'>
-         <i className='fas fa-globe-africa'></i> Request a product
+        <Nav.Link as={Link} to='/request' className='nav-accent'>
+         <i className='fas fa-plus me-1'></i> Request a product
          {quotedCount > 0 && (
-          <span className='badge bg-warning text-dark ms-1' title='Prices waiting for you'>
+          <span className='count ms-1' title='Prices waiting for you'>
            {quotedCount}
           </span>
          )}
         </Nav.Link>
        )}
-       <Nav.Link as={Link} to='/cart'>
-        <i className='fas fa-shopping-cart'></i> Cart
-       </Nav.Link>
        {userInfo ? (
-        <NavDropdown title={userInfo.name} id='username'>
+        <NavDropdown title={userInfo.name} id='username' align='end'>
          <NavDropdown.Item as={Link} to='/profile'>
           Profile
          </NavDropdown.Item>
@@ -64,11 +71,11 @@ const Header = () => {
         </NavDropdown>
        ) : (
         <Nav.Link as={Link} to='/login'>
-         <i className='fas fa-user'></i> Sign In
+         Sign In
         </Nav.Link>
        )}
        {userInfo && userInfo.isAdmin && (
-        <NavDropdown title='Admin' id='adminmenu'>
+        <NavDropdown title='Admin' id='adminmenu' align='end'>
          <NavDropdown.Item as={Link} to='/admin/userlist'>
           Users
          </NavDropdown.Item>
@@ -86,10 +93,18 @@ const Header = () => {
          </NavDropdown.Item>
         </NavDropdown>
        )}
+       <Nav.Link as={Link} to='/cart' className='cart-pill d-none d-lg-flex'>
+        <i className='fas fa-shopping-bag'></i> Cart
+        <CartCount />
+       </Nav.Link>
+       <ThemeToggle className='d-none d-lg-inline-flex ms-lg-1' />
       </Nav>
      </Navbar.Collapse>
     </Container>
    </Navbar>
+   <Container className='d-lg-none pb-3'>
+    <SearchBox />
+   </Container>
   </header>
  );
 };

@@ -5,6 +5,7 @@ const FALLBACK = {
  storeName: "",
  tagline: "",
  logoUrl: "",
+ hero: {},
  colors: {},
  contact: {},
  displayCurrency: "",

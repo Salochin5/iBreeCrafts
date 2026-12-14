@@ -112,6 +112,33 @@ const SettingsForm = ({ settings }) => {
      <Text id='storeName' label='Store name' value={s.storeName} onChange={set("storeName")} required />
      <Text id='tagline' label='Tagline' value={s.tagline} onChange={set("tagline")} hint='Used as the page description.' />
      <Text
+      id='heroTitle'
+      label='Home headline'
+      value={s.hero?.title ?? ""}
+      onChange={setIn("hero", "title")}
+      placeholder='Shop the world.'
+      maxLength={80}
+     />
+     <Text
+      id='heroHighlight'
+      label='Headline second line'
+      value={s.hero?.highlight ?? ""}
+      onChange={setIn("hero", "highlight")}
+      placeholder='Delivered to your door.'
+      maxLength={80}
+      hint='Shown in the accent colour.'
+     />
+     <Text
+      id='heroText'
+      label='Headline text'
+      value={s.hero?.text ?? ""}
+      onChange={setIn("hero", "text")}
+      as='textarea'
+      rows={2}
+      maxLength={300}
+      hint='Leave these empty to use the wording shown in grey.'
+     />
+     <Text
       id='logoUrl'
       label='Logo'
       value={s.logoUrl}
@@ -303,7 +330,7 @@ const SettingsScreen = () => {
  return (
   <>
    <Meta title='Admin: Settings' />
-   <h1>SETTINGS</h1>
+   <h1>Settings</h1>
    {isLoading ? (
     <Loader />
    ) : error ? (

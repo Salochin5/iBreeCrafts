@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Form, FormControl } from "react-bootstrap";
+import { Form } from "react-bootstrap";
 
-const SearchBox = () => {
+const SearchBox = ({ className = "" }) => {
  const navigate = useNavigate();
  const [keyword, setKeyword] = useState("");
 
@@ -16,20 +16,17 @@ const SearchBox = () => {
  };
 
  return (
-  <Form
-   onSubmit={submitHandler}
-   className='d-flex my-2 my-lg-0 ms-lg-auto me-lg-3'
-  >
-   <FormControl
-    type='text'
+  <Form onSubmit={submitHandler} className={`search-box ${className}`} role='search'>
+   <i className='fas fa-search' aria-hidden='true'></i>
+   <input
+    type='search'
     name='q'
     value={keyword}
     onChange={(e) => setKeyword(e.target.value)}
-    placeholder='Search Products...'
+    placeholder='Search products...'
     aria-label='Search Products'
-    className='me-2'
-   ></FormControl>
-   <button type='submit' className='btn btn-outline-success'>
+   />
+   <button type='submit' className='visually-hidden'>
     Search
    </button>
   </Form>

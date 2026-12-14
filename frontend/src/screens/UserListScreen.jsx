@@ -19,7 +19,7 @@ const UserListScreen = () => {
  return (
   <>
    <Meta title='Admin: Users' />
-   <h1>USERS</h1>
+   <h1>Users</h1>
    {errorDelete && <Message variant='danger'>{errorMessage(errorDelete)}</Message>}
    {isLoading ? (
     <Loader />
@@ -56,14 +56,14 @@ const UserListScreen = () => {
           as={Link}
           to={`/admin/user/${user._id}/edit`}
           variant='light'
-          className='btn-sm my-2'
+          className='btn-sm me-1'
           aria-label={`Edit ${user.name}`}
          >
           <i className='fas fa-edit'></i>
          </Button>
          <Button
           variant='danger'
-          className='btn-sm my-2'
+          className='btn-sm me-1'
           aria-label={`Delete ${user.name}`}
           onClick={() => deleteHandler(user._id)}
          >

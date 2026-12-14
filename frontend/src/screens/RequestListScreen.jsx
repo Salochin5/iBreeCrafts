@@ -25,7 +25,7 @@ const RequestListScreen = () => {
   <>
    <Meta title='Admin: Requests' />
    <div className='d-flex align-items-center justify-content-between flex-wrap gap-2'>
-    <h1>REQUESTS</h1>
+    <h1>Requests</h1>
     <Form.Select
      aria-label='Show requests'
      value={status}
@@ -71,7 +71,7 @@ const RequestListScreen = () => {
         </td>
         <td>
          <Button as={Link} to={`/request/${r._id}`} className='btn-sm my-1'>
-          {r.status === "requested" ? "PRICE IT" : "DETAILS"}
+          {r.status === "requested" ? "Price it" : "Details"}
          </Button>
         </td>
        </tr>

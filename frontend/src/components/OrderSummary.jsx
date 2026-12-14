@@ -57,9 +57,9 @@ export const OrderLines = ({ lines, currency, renderExtra }) => (
 export const DetailsBlock = ({ requiresShipping, shippingAddress, contact, deliveryZone }) =>
  requiresShipping ? (
   <>
-   <h2>SHIPPING</h2>
+   <h2>Shipping</h2>
    <p>
-    <strong>ADDRESS : </strong>
+    <strong>Address: </strong>
     {shippingAddress?.address}, {shippingAddress?.city}, {shippingAddress?.postalCode},{" "}
     {shippingAddress?.country}
    </p>
@@ -72,15 +72,15 @@ export const DetailsBlock = ({ requiresShipping, shippingAddress, contact, deliv
   </>
  ) : (
   <>
-   <h2>YOUR DETAILS</h2>
+   <h2>Your details</h2>
    <p className='mb-1'>
-    <strong>NAME : </strong> {contact?.name}
+    <strong>Name: </strong> {contact?.name}
    </p>
    <p className='mb-1'>
-    <strong>EMAIL : </strong> {contact?.email}
+    <strong>Email: </strong> {contact?.email}
    </p>
    <p>
-    <strong>WHATSAPP : </strong> {contact?.whatsapp}
+    <strong>WhatsApp: </strong> {contact?.whatsapp}
    </p>
   </>
  );
