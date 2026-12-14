@@ -321,6 +321,27 @@ describe("M-Pesa payment", () => {
   assert.equal(res.body.order.paymentResult.method, "mpesa");
  });
 
+ test("'still under processing' keeps the prompt waiting instead of failing it", async () => {
+  const placed = await order([{ product: phoneCase._id.toString(), qty: 1 }]);
+  await push(placed.body._id);
+  const n = daraja.pushes.length;
+  // Sandbox answers the query normally, with a result code for "not done yet".
+  finish(n, 4999, "The transaction is still under processing");
+  await allowCheck(placed.body._id);
+  let res = await check(placed.body._id);
+  assert.equal(res.body.order.isPaid, false);
+  assert.equal(res.body.mpesa.state, "pending");
+  assert.equal(res.body.mpesa.message, null);
+
+  // The buyer then enters the PIN.
+  finish(n);
+  await allowCheck(placed.body._id);
+  res = await check(placed.body._id);
+  assert.equal(res.body.order.isPaid, true);
+  // Put the phone case back for the tests below.
+  await Product.updateOne({ _id: phoneCase._id }, { $inc: { countInStock: 1 } });
+ });
+
  test("a cancelled prompt is shown as failed and a new one can be sent", async () => {
   const placed = await order([{ product: phoneCase._id.toString(), qty: 1 }]);
   await push(placed.body._id);
