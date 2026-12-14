@@ -65,6 +65,28 @@ export const seedOffeet = async () => {
  return offeetProducts.length;
 };
 
+const demoEmails = () => demoUsers.map((u) => u.email);
+
+/** How much demo data is still in the database (used to block going live). */
+export const demoLeftovers = async () => ({
+ products: await Product.countDocuments({ isDemo: true }),
+ users: await User.countDocuments({ email: { $in: demoEmails() } }),
+});
+
+/**
+ * Remove the demo set: demo products, the demo users (admin@example.com etc.)
+ * and the orders those users placed. Real products, users and orders stay.
+ * Safe in production, since it only removes demo data.
+ */
+export const clearDemo = async () => {
+ const users = await User.find({ email: { $in: demoEmails() } }).select("_id");
+ const ids = users.map((u) => u._id);
+ const orders = (await Order.deleteMany({ user: { $in: ids } })).deletedCount;
+ const products = (await Product.deleteMany({ isDemo: true })).deletedCount;
+ const removedUsers = (await User.deleteMany({ _id: { $in: ids } })).deletedCount;
+ return { products, users: removedUsers, orders };
+};
+
 /** Wipe orders, products and users. Never in production. */
 export const resetAll = async () => {
  if (isProduction()) throw new Error("Refusing to wipe the database with NODE_ENV=production");
