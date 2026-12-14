@@ -41,7 +41,7 @@ const RegisterScreen = () => {
  return (
   <FormContainer>
    <Meta title='Sign Up' />
-   <h1>SIGN UP</h1>
+   <h1>Sign up</h1>
    {message && <Message variant='danger'>{message}</Message>}
    {error && <Message variant='danger'>{errorMessage(error)}</Message>}
    {isLoading && <Loader />}
@@ -89,7 +89,7 @@ const RegisterScreen = () => {
      ></Form.Control>
     </Form.Group>
 
-    <Button type='submit' variant='primary' className='my-2' disabled={isLoading}>
+    <Button type='submit' variant='primary' size='lg' className='w-100 mt-3' disabled={isLoading}>
      Register
     </Button>
    </Form>

@@ -157,6 +157,12 @@ export const envStoreSettings = () => {
   storeName: env("STORE_NAME", "My Store"),
   tagline: env("STORE_TAGLINE", ""),
   logoUrl: env("STORE_LOGO_URL", ""),
+  // The home page's big headline. Empty means the shop's built-in wording.
+  hero: {
+   title: env("STORE_HERO_TITLE", ""),
+   highlight: env("STORE_HERO_HIGHLIGHT", ""),
+   text: env("STORE_HERO_TEXT", ""),
+  },
   colors: {
    primary: env("STORE_PRIMARY_COLOR", ""),
    navbar: env("STORE_NAVBAR_COLOR", ""),
@@ -348,6 +354,11 @@ export const validateStoreSettings = (s) => {
   storeName: text(s.storeName, "Store name", 60, { required: true }),
   tagline: text(s.tagline, "Tagline", 200),
   logoUrl,
+  hero: {
+   title: text(s.hero?.title, "Headline", 80),
+   highlight: text(s.hero?.highlight, "Headline second line", 80),
+   text: text(s.hero?.text, "Headline text", 300),
+  },
   colors: {
    primary: color(s.colors?.primary, "Primary colour"),
    navbar: color(s.colors?.navbar, "Navbar colour"),

@@ -5,6 +5,7 @@ import Header from "./components/Header";
 import Footer from "./components/Footer";
 import Loader from "./components/Loader";
 import StoreTheme from "./components/StoreTheme";
+import ScrollToTop from "./components/ScrollToTop";
 import { PrivateRoute, AdminRoute } from "./components/RouteGuards";
 import HomeScreen from "./screens/HomeScreen";
 import ProductScreen from "./screens/ProductScreen";
@@ -32,8 +33,9 @@ function App() {
  return (
   <>
    <StoreTheme />
+   <ScrollToTop />
    <Header />
-   <main className='py-3'>
+   <main>
     <Container>
      <Suspense fallback={<Loader />}>
      <Routes>

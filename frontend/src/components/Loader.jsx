@@ -1,19 +1,12 @@
-import { Spinner } from "react-bootstrap";
-
+// Three soft dots while something loads.
 const Loader = () => {
  return (
-  <Spinner
-   animation='grow'
-   role='status'
-   style={{
-    width: "100px",
-    height: "100px",
-    margin: "auto",
-    display: "block",
-   }}
-  >
+  <div className='loader' role='status'>
+   <span></span>
+   <span></span>
+   <span></span>
    <span className='visually-hidden'>Loading</span>
-  </Spinner>
+  </div>
  );
 };
 

@@ -122,7 +122,9 @@ const OrderScreen = () => {
  return (
   <>
    <Meta title={`Order ${order._id}`} />
-   <h1 className='text-break'>ORDER : {order._id}</h1>
+   <h1 className='order-title text-break'>
+    Order <span>{order._id}</span>
+   </h1>
    <Row>
     <Col md={8}>
      <ListGroup variant='flush'>
@@ -137,9 +139,9 @@ const OrderScreen = () => {
       </ListGroup.Item>
 
       <ListGroup.Item>
-       <h2>PAYMENT METHOD</h2>
+       <h2>Payment method</h2>
        <p>
-        <strong>METHOD : </strong>
+        <strong>Method: </strong>
         {paymentLabel(order.paymentMethod)}
        </p>
        {order.isPaid ? (
@@ -161,7 +163,7 @@ const OrderScreen = () => {
 
       {order.afterPayment?.serviceNotes?.length > 0 && (
        <ListGroup.Item data-testid='service-notes'>
-        <h2>WHAT HAPPENS NEXT</h2>
+        <h2>What happens next</h2>
         {order.afterPayment.serviceNotes.map((s) => (
          <Message key={s.name} variant='info'>
           <strong>{s.name}:</strong> {s.note}
@@ -171,7 +173,7 @@ const OrderScreen = () => {
       )}
 
       <ListGroup.Item>
-       <h2>ORDER ITEMS</h2>
+       <h2>Order items</h2>
        {order.orderItems.length === 0 ? (
         <Message>Order is empty</Message>
        ) : (
@@ -196,14 +198,14 @@ const OrderScreen = () => {
      <Card>
       <ListGroup variant='flush'>
        <ListGroup.Item>
-        <h2>ORDER SUMMARY</h2>
+        <h2>Order summary</h2>
        </ListGroup.Item>
-       <SummaryRow label='ITEMS' value={order.itemsPrice} currency={currency} testId='items-price' />
+       <SummaryRow label='Items' value={order.itemsPrice} currency={currency} testId='items-price' />
        {ships && (
-        <SummaryRow label='SHIPPING' value={order.shippingPrice} currency={currency} testId='shipping-price' />
+        <SummaryRow label='Shipping' value={order.shippingPrice} currency={currency} testId='shipping-price' />
        )}
-       <SummaryRow label='TAX' value={order.taxPrice} currency={currency} testId='tax-price' />
-       <SummaryRow label='TOTAL' value={order.totalPrice} currency={currency} testId='total-price' />
+       <SummaryRow label='Tax' value={order.taxPrice} currency={currency} testId='tax-price' />
+       <SummaryRow label='Total' value={order.totalPrice} currency={currency} testId='total-price' />
        {isMpesa && !order.isPaid && mpesaAmount !== order.totalPrice && (
         <MpesaRow amount={mpesaAmount} currency={currency} />
        )}

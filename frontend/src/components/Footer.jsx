@@ -1,4 +1,6 @@
-import { Container, Row, Col } from "react-bootstrap";
+import { Link } from "react-router";
+import { Container } from "react-bootstrap";
+import BrandName from "./BrandName";
 import useStore from "../hooks/useStore";
 import { whatsappLink } from "../utils/format";
 
@@ -15,34 +17,53 @@ const href = (key, value) =>
  key === "whatsapp" ? whatsappLink(value) : key === "email" ? `mailto:${value}` : value;
 
 const Footer = () => {
- const { storeName, contact } = useStore();
+ const { storeName, tagline, contact, productRequests } = useStore();
  const links = LINKS.filter(([key]) => contact?.[key]);
  return (
-  <footer>
+  <footer className='site-footer'>
    <Container>
-    {links.length > 0 && (
-     <Row>
-      <Col className='text-center pt-3 footer-links'>
-       {links.map(([key, icon, label]) => (
-        <a
-         key={key}
-         href={href(key, contact[key])}
-         className='mx-2'
-         aria-label={label}
-         target={key === "email" ? undefined : "_blank"}
-         rel='noopener noreferrer'
-        >
-         <i className={icon}></i>
+    <div className='footer-top'>
+     <div className='footer-about'>
+      <BrandName storeName={storeName} />
+      {tagline && <p>{tagline}</p>}
+      {links.length > 0 && (
+       <div className='footer-links'>
+        {links.map(([key, icon, label]) => (
+         <a
+          key={key}
+          href={href(key, contact[key])}
+          aria-label={label}
+          target={key === "email" ? undefined : "_blank"}
+          rel='noopener noreferrer'
+         >
+          <i className={icon}></i>
+         </a>
+        ))}
+       </div>
+      )}
+     </div>
+     <div className='footer-cols'>
+      <div>
+       <h4>Shop</h4>
+       <Link to='/'>Latest products</Link>
+       {productRequests && <Link to='/request'>Request a product</Link>}
+       <Link to='/cart'>Cart</Link>
+      </div>
+      <div>
+       <h4>Account</h4>
+       <Link to='/profile'>My orders</Link>
+       <Link to='/login'>Log in</Link>
+       {contact?.whatsapp && (
+        <a href={whatsappLink(contact.whatsapp)} target='_blank' rel='noopener noreferrer'>
+         WhatsApp us
         </a>
-       ))}
-      </Col>
-     </Row>
-    )}
-    <Row>
-     <Col className='text-center py-3'>
-      Copyright &copy; {new Date().getFullYear()} {storeName}
-     </Col>
-    </Row>
+       )}
+      </div>
+     </div>
+    </div>
+    <div className='footer-copy'>
+     Copyright &copy; {new Date().getFullYear()} {storeName}
+    </div>
    </Container>
   </footer>
  );

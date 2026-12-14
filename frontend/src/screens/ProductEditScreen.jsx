@@ -235,7 +235,7 @@ const ProductEditScreen = () => {
     Go Back
    </Link>
    <FormContainer>
-    <h1>EDIT PRODUCT</h1>
+    <h1>Edit product</h1>
     {isLoading ? (
      <Loader />
     ) : error ? (

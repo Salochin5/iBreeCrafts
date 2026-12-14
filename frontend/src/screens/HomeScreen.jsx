@@ -4,42 +4,201 @@ import Product from "../components/Product";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Paginate from "../components/Paginate";
-import ProductCarousel from "../components/ProductCarousel";
 import Meta from "../components/Meta";
-import { useGetProductsQuery } from "../slices/productsApi";
+import useStore from "../hooks/useStore";
+import useMoney from "../hooks/useMoney";
+import { useGetProductsQuery, useGetTopProductsQuery } from "../slices/productsApi";
 import { errorMessage } from "../utils/format";
+
+const PAY_NAMES = { mpesa: "M-Pesa", paypal: "PayPal or card", manual: "bank transfer" };
+
+// "M-Pesa, PayPal or card or bank transfer", from what the store takes.
+const payList = (methods) => {
+ const names = Object.keys(PAY_NAMES)
+  .filter((k) => methods?.[k])
+  .map((k) => PAY_NAMES[k]);
+ if (names.length <= 1) return names[0] ?? "";
+ return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+};
+
+// The big opening block: the store's headline and its top-rated product.
+const Hero = () => {
+ const { hero, tagline, productRequests, paymentMethods } = useStore();
+ const { browsePrice } = useMoney();
+ const { data: top } = useGetTopProductsQuery();
+ const pick = top?.[0];
+ // A custom headline shows as written; with none, the built-in two lines.
+ const title = hero?.title || "Shop the world.";
+ const highlight = hero?.title ? hero?.highlight : hero?.highlight || "Delivered to your door.";
+ const text =
+  hero?.text || "Genuine products at fair prices, with delivery you can follow every step of the way.";
+
+ return (
+  <section className='hero'>
+   <div className='hero-text'>
+    {tagline && tagline.length <= 70 && <span className='eyebrow'>{tagline}</span>}
+    <h1>
+     {title}
+     {highlight && (
+      <>
+       <br />
+       <em>{highlight}</em>
+      </>
+     )}
+    </h1>
+    <p className='lead'>{text}</p>
+    <div className='hero-cta'>
+     <a href='#products' className='btn btn-primary btn-lg'>
+      Start shopping
+     </a>
+     {productRequests && (
+      <Link to='/request' className='btn btn-outline-secondary btn-lg'>
+       Request any product
+      </Link>
+     )}
+    </div>
+   </div>
+   <div className='hero-pic'>
+    {pick && (
+     <>
+      <Link to={`/product/${pick._id}`} tabIndex={-1} aria-hidden='true'>
+       <img src={pick.image} alt='' />
+      </Link>
+      <Link to={`/product/${pick._id}`} className='float-chip chip-bottom'>
+       <span className='dot'></span>
+       <span className='chip-text'>
+        <small>Top rated</small>
+        <b>{pick.name}</b>
+       </span>
+       <span className='chip-price'>{browsePrice(pick.price)}</span>
+      </Link>
+      {paymentMethods?.mpesa && (
+       <div className='float-chip chip-top'>
+        <small>Pay with</small> <b className='mpesa'>M-PESA</b>
+       </div>
+      )}
+     </>
+    )}
+   </div>
+  </section>
+ );
+};
+
+// Four short promises, each true of this store's settings.
+const Trust = () => {
+ const { paymentMethods, displayCurrency, deliveryZones, productRequests, contact } = useStore();
+ const items = [
+  paymentMethods?.mpesa
+   ? ["fas fa-mobile-alt", "Pay with M-Pesa", "A prompt on your phone, no card needed"]
+   : ["fas fa-lock", "Safe checkout", `Pay by ${payList(paymentMethods) || "card"}`],
+  displayCurrency && ["fas fa-tag", `Prices in ${displayCurrency}`, "The price you see is the price you pay"],
+  [
+   "fas fa-truck",
+   "Tracked delivery",
+   deliveryZones?.length > 0 ? `To ${deliveryZones.length} delivery areas` : "Follow each step from your account",
+  ],
+  productRequests
+   ? ["fas fa-search-plus", "Can't find it?", "Send us a link and we'll price it"]
+   : contact?.whatsapp && ["fab fa-whatsapp", "Questions?", "Message us on WhatsApp"],
+ ].filter(Boolean);
+ return (
+  <section className='trust'>
+   {items.map(([icon, title, note]) => (
+    <div key={title} className='trust-item'>
+     <span className='trust-icon'>
+      <i className={icon}></i>
+     </span>
+     <b>{title}</b>
+     <small>{note}</small>
+    </div>
+   ))}
+  </section>
+ );
+};
+
+const HowItWorks = () => {
+ const { productRequests, displayCurrency, paymentMethods } = useStore();
+ const steps = [
+  productRequests
+   ? ["Pick or paste a link", "From our shop, or any shop online"]
+   : ["Pick a product", "Browse the latest products"],
+  [displayCurrency ? `Pay in ${displayCurrency}` : "Pay securely", payList(paymentMethods)],
+  ["We get it ready", "Track every step from your account"],
+  ["At your door", "Delivered to your area"],
+ ];
+ return (
+  <section className='how'>
+   <h2 className='section-title'>How it works</h2>
+   <ol className='steps'>
+    {steps.map(([title, note], i) => (
+     <li key={title}>
+      <span className='step-no'>{i + 1}</span>
+      <b>{title}</b>
+      {note && <small>{note}</small>}
+     </li>
+    ))}
+   </ol>
+  </section>
+ );
+};
+
+const RequestTile = () => (
+ <Link to='/request' className='ask-tile'>
+  <span className='ask-icon'>
+   <i className='fas fa-plus'></i>
+  </span>
+  <b>Can't find it?</b>
+  <p>Paste a link from any shop and we'll send you a price.</p>
+  <span className='btn btn-light btn-sm'>Request a product</span>
+ </Link>
+);
 
 const HomeScreen = () => {
  const { keyword = "", pageNumber = 1 } = useParams();
+ const { productRequests } = useStore();
  const { data, isLoading, error } = useGetProductsQuery({ keyword, pageNumber });
+ const front = !keyword && Number(pageNumber) === 1;
 
  return (
   <>
    <Meta />
-   {!keyword ? (
-    <ProductCarousel />
-   ) : (
-    <Link to='/' className='btn btn-light'>
-     Go Back
-    </Link>
-   )}
-   <h1>Latest Products</h1>
-   {isLoading ? (
-    <Loader />
-   ) : error ? (
-    <Message variant='danger'>{errorMessage(error)}</Message>
-   ) : (
+   {front && (
     <>
-     <Row>
-      {data.products.map((product) => (
-       <Col key={product._id} sm={12} md={6} lg={4} xl={3}>
-        <Product product={product} />
-       </Col>
-      ))}
-     </Row>
-     <Paginate pages={data.pages} page={data.page} keyword={keyword} />
+     <Hero />
+     <Trust />
     </>
    )}
+   <section id='products' className='products'>
+    {keyword && (
+     <Link to='/' className='back-link'>
+      <i className='fas fa-arrow-left'></i> All products
+     </Link>
+    )}
+    <h2 className='section-title'>{keyword ? `Results for "${keyword}"` : "Latest Products"}</h2>
+    {isLoading ? (
+     <Loader />
+    ) : error ? (
+     <Message variant='danger'>{errorMessage(error)}</Message>
+    ) : (
+     <>
+      {data.products.length === 0 && <Message>Nothing matches that search yet.</Message>}
+      <Row className='g-3 g-md-4'>
+       {data.products.map((product) => (
+        <Col key={product._id} xs={6} md={4} lg={3}>
+         <Product product={product} />
+        </Col>
+       ))}
+       {productRequests && (front || data.products.length === 0) && (
+        <Col xs={6} md={4} lg={3}>
+         <RequestTile />
+        </Col>
+       )}
+      </Row>
+      <Paginate pages={data.pages} page={data.page} keyword={keyword} />
+     </>
+    )}
+   </section>
+   {front && <HowItWorks />}
   </>
  );
 };

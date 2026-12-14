@@ -100,7 +100,7 @@ const ProfileScreen = () => {
   <Row>
    <Meta title='Profile' />
    <Col md={3}>
-    <h2>USER PROFILE</h2>
+    <h2>User profile</h2>
     {isLoading ? (
      <Loader />
     ) : error ? (
@@ -136,7 +136,7 @@ const ProfileScreen = () => {
          <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
          <td>{statusLabel(order)}</td>
          <td>
-          <Button as={Link} to={`/order/${order._id}`} className='btn-sm my-2' variant='light'>
+          <Button as={Link} to={`/order/${order._id}`} className='btn-sm me-1' variant='light'>
            Details
           </Button>
          </td>

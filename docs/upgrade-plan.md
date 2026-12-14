@@ -304,3 +304,31 @@ Goal: buyers hear from the shop without the shop writing to each one.
 
 ## Tests
 - `backend/tests/emails.test.js`, against a fake email API: setup rules, each email and its content, HTML escaping, Brevo's request shape, emails off, a failing provider.
+
+# E2b: Redesign, warm market with night mode (branch `e2b-redesign`)
+
+Goal: a store people enjoy spending time in, on phones first.
+
+## The look
+- Day ("warm market"): cream background, white cards, deep green buttons, burnt-orange accents. Headings in Fraunces, text in DM Sans.
+- Night: near-black background, lime accents. Headings in Space Grotesk, text in Inter.
+- Rounded corners (10 to 24 px), soft shadows, pill buttons, more space between sections. Fonts are bundled with the site (no Google Fonts request).
+- The old Bootswatch theme and the carousel are gone. Bootstrap 5.3 stays underneath, with its variables pointed at the theme's colours, so every page (admin included) takes the new look.
+
+## What changed on the pages
+- Header: sticky, with a rounded search bar, "Request a product", a cart button with a count, and the night mode button. On phones the search sits under the header and the cart and night mode buttons stay in view.
+- Home: a headline block with the top-rated product, four short promises (each true for the store's settings), product cards with a quick add button, a "Can't find it?" tile, and "How it works".
+- Product page: big picture, price, a buy box with stock, delivery days and how to pay, then the description and reviews.
+- Footer: dark, with the store's links and contact icons.
+- Forms sit in a panel; checkout steps are pills; admin tables sit in a card with small column titles.
+
+## Night mode
+- The moon button switches to night; the sun switches back. The choice is saved in the buyer's browser and applied before the page draws, so there is no flash of the day look.
+- The store's own button and navbar colours (Admin > Settings) apply to the day look; night keeps its palette so text stays readable.
+
+## New setting
+- Admin > Settings > Home headline, second line and text. Empty uses "Shop the world. / Delivered to your door." `.env`: `STORE_HERO_TITLE`, `STORE_HERO_HIGHLIGHT`, `STORE_HERO_TEXT`.
+
+## Tests
+- Backend: the headline setting (saved, shown, cleared, length checked).
+- Playwright at 390 and 1280 px: all earlier flows on the new look, plus night mode (switch, remembered after reload, back to day). Screens 1 to 27 in `docs/e2a-screens`; 25 to 27 are night mode.

@@ -33,7 +33,7 @@ const LoginScreen = () => {
  return (
   <FormContainer>
    <Meta title='Sign In' />
-   <h1>SIGN IN</h1>
+   <h1>Sign in</h1>
    {error && <Message variant='danger'>{errorMessage(error)}</Message>}
    {isLoading && <Loader />}
    <Form onSubmit={submitHandler}>
@@ -59,8 +59,8 @@ const LoginScreen = () => {
      ></Form.Control>
     </Form.Group>
 
-    <Button type='submit' variant='outline-warning' className='my-2' disabled={isLoading}>
-     SIGN IN
+    <Button type='submit' variant='primary' size='lg' className='w-100 mt-3' disabled={isLoading}>
+     Sign In
     </Button>
    </Form>
 

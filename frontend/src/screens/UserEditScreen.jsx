@@ -115,7 +115,7 @@ const UserEditScreen = () => {
     Go Back
    </Link>
    <FormContainer>
-    <h1>EDIT USER</h1>
+    <h1>Edit user</h1>
     {isLoading ? (
      <Loader />
     ) : error ? (
