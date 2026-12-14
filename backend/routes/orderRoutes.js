@@ -13,6 +13,7 @@ import {
  getMyOrders,
  getOrders,
 } from "../controllers/orderController.js";
+import { startMpesaPayment, checkMpesaPayment } from "../controllers/mpesaController.js";
 import { protect, admin } from "../middleware/authMiddleware.js";
 
 router.route("/").post(protect, addOrderItems).get(protect, admin, getOrders);
@@ -21,6 +22,8 @@ router.route("/myorders").get(protect, getMyOrders);
 router.route("/:id").get(protect, getOrderById);
 router.post("/:id/paypal", protect, createPayPalOrderForOrder);
 router.post("/:id/paypal/capture", protect, capturePayPalOrderForOrder);
+router.post("/:id/mpesa", protect, startMpesaPayment);
+router.post("/:id/mpesa/check", protect, checkMpesaPayment);
 router.post("/:id/mark-paid", protect, admin, markOrderPaid);
 router.post("/:id/items/:itemId/download", protect, createDownloadLink);
 router.put("/:id/pay", retiredPayRoute);

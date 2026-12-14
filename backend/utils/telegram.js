@@ -7,14 +7,18 @@ const describe = (order) => {
  const lines = order.orderItems.map((i) => `• ${i.qty} × ${i.name}`).join("\n");
  const who = order.contact?.name || order.user?.name || "";
  const charge =
-  order.chargeCurrency && order.chargeCurrency !== order.currency
+  order.paymentMethod === "PayPal" &&
+  order.chargeTotal != null &&
+  order.chargeCurrency &&
+  order.chargeCurrency !== order.currency
    ? ` (${money(order.chargeTotal, order.chargeCurrency)} via PayPal)`
    : "";
  return (
   `Order ${order._id}${who ? ` from ${who}` : ""}\n` +
   `${lines}\n` +
   `Total: ${money(order.totalPrice, order.currency ?? "")}${charge}\n` +
-  `Payment: ${order.paymentMethod === "Manual" ? "WhatsApp or bank transfer" : order.paymentMethod}`
+  `Payment: ${order.paymentMethod === "Manual" ? "WhatsApp or bank transfer" : order.paymentMethod}` +
+  (order.paymentResult?.receipt ? `\nM-Pesa receipt: ${order.paymentResult.receipt}` : "")
  );
 };
 

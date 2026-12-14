@@ -2,6 +2,7 @@ import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router";
 import { Navbar, Nav, Container, NavDropdown } from "react-bootstrap";
 import SearchBox from "./SearchBox";
+import CurrencySwitcher from "./CurrencySwitcher";
 import useStore from "../hooks/useStore";
 import { forgetLogin, useGetSessionQuery, useLogoutMutation } from "../slices/usersApi";
 
@@ -37,7 +38,8 @@ const Header = () => {
      <Navbar.Toggle aria-controls='basic-navbar-nav' />
      <Navbar.Collapse id='basic-navbar-nav'>
       <SearchBox />
-      <Nav className='ms-auto'>
+      <Nav className='align-items-lg-center'>
+       <CurrencySwitcher />
        <Nav.Link as={Link} to='/cart'>
         <i className='fas fa-shopping-cart'></i> Cart
        </Nav.Link>

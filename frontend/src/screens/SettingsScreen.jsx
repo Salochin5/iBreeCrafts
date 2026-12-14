@@ -32,7 +32,7 @@ const Colour = ({ id, label, value, onChange }) => (
 );
 
 const CONTACTS = [
- ["whatsapp", "WhatsApp number", "With country code, e.g. 971501234567"],
+ ["whatsapp", "WhatsApp number", "With country code, e.g. 254712345678"],
  ["email", "Email", ""],
  ["instagram", "Instagram link", "https://..."],
  ["facebook", "Facebook link", "https://..."],
@@ -43,6 +43,9 @@ const CONTACTS = [
 const SettingsForm = ({ settings }) => {
  const [s, setS] = useState(settings);
  const [origins, setOrigins] = useState(settings.allowedOrigins.join("\n"));
+ const [others, setOthers] = useState(
+  (settings.viewCurrencies ?? []).map((v) => `${v.code} ${v.rate}`).join("\n")
+ );
  const [updateSettings, { isLoading, error, isSuccess }] = useUpdateSettingsMutation();
  const [uploadImage, { isLoading: uploading, error: uploadError }] = useUploadProductImageMutation();
 
@@ -66,7 +69,16 @@ const SettingsForm = ({ settings }) => {
   e.preventDefault();
   updateSettings({
    ...s,
-   exchangeRate: Number(s.exchangeRate),
+   exchangeRate: s.exchangeRate === "" || s.exchangeRate == null ? null : Number(s.exchangeRate),
+   // "USD 129.5" per line (also "USD=129.5" or "USD:129.5").
+   viewCurrencies: others
+    .split(/\n|,/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+     const [code, rate] = line.split(/[\s=:]+/);
+     return { code: (code ?? "").toUpperCase(), rate: Number(rate) };
+    }),
    taxRate: Number(s.taxRate),
    shippingPrice: Number(s.shippingPrice),
    freeShippingThreshold: Number(s.freeShippingThreshold),
@@ -135,10 +147,24 @@ const SettingsForm = ({ settings }) => {
       label={`Exchange rate (${s.displayCurrency || "display"} per 1 ${s.chargeCurrency || "charge"})`}
       type='number'
       step='any'
-      value={s.exchangeRate}
+      value={s.exchangeRate ?? ""}
       onChange={set("exchangeRate")}
-      hint='Fixed rate, e.g. 3.6725 AED per USD. Must be 1 if both currencies are the same.'
+      hint='Only needed for PayPal. Fixed rate, e.g. 129.5 KES per USD. Must be 1 if both currencies are the same.'
      />
+     <Form.Group controlId='viewCurrencies' className='mb-2'>
+      <Form.Label>Other currencies buyers can view prices in</Form.Label>
+      <Form.Control
+       as='textarea'
+       rows={2}
+       value={others}
+       placeholder={'USD 129.5\nAED 35.25'}
+       onChange={(e) => setOthers(e.target.value)}
+      />
+      <Form.Text muted>
+       One per line: code and how many {s.displayCurrency || "display"} make 1 of it. Shown as
+       approximate while browsing; checkout stays in {s.displayCurrency || "the display currency"}.
+      </Form.Text>
+     </Form.Group>
      <Text
       id='taxRate'
       label='Tax rate'
@@ -160,6 +186,18 @@ const SettingsForm = ({ settings }) => {
      />
 
      <h2>Payments</h2>
+     <Form.Check
+      id='pay-mpesa'
+      type='switch'
+      label='M-Pesa'
+      checked={s.paymentMethods.mpesa ?? false}
+      onChange={(e) => setIn("paymentMethods", "mpesa")(e.target.checked)}
+     />
+     {s.paymentMethods.mpesa && !settings.mpesaConfigured && (
+      <Form.Text muted className='d-block mb-2'>
+       Buyers won't see M-Pesa until the server has its keys (the MPESA_ values in .env).
+      </Form.Text>
+     )}
      <Form.Check
       id='pay-paypal'
       type='switch'

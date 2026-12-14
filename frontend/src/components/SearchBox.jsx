@@ -18,8 +18,7 @@ const SearchBox = () => {
  return (
   <Form
    onSubmit={submitHandler}
-   className='d-sm-flex'
-   style={{ position: "absolute", left: "50%" }}
+   className='d-flex my-2 my-lg-0 ms-lg-auto me-lg-3'
   >
    <FormControl
     type='text'
@@ -28,9 +27,9 @@ const SearchBox = () => {
     onChange={(e) => setKeyword(e.target.value)}
     placeholder='Search Products...'
     aria-label='Search Products'
-    style={{ borderRadius: "5%", marginRight: "15px" }}
+    className='me-2'
    ></FormControl>
-   <button type='submit' className='btn btn-outline-success my-2 my-sm-0'>
+   <button type='submit' className='btn btn-outline-success'>
     Search
    </button>
   </Form>

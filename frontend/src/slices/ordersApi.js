@@ -54,6 +54,18 @@ export const ordersApi = apiSlice.injectEndpoints({
     "Quote",
    ],
   }),
+  // Sends the M-Pesa prompt (STK Push) to the buyer's phone.
+  startMpesa: builder.mutation({
+   query: ({ orderId, phone }) => ({
+    url: `/api/orders/${orderId}/mpesa`,
+    method: "POST",
+    body: { phone },
+   }),
+  }),
+  // How the newest prompt stands; the server asks Safaricom when needed.
+  checkMpesa: builder.mutation({
+   query: (orderId) => ({ url: `/api/orders/${orderId}/mpesa/check`, method: "POST" }),
+  }),
   // Admin: a "WhatsApp or bank transfer" order has been paid.
   markOrderPaid: builder.mutation({
    query: ({ orderId, note }) => ({
@@ -92,4 +104,6 @@ export const {
  useMarkOrderPaidMutation,
  useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
+ useStartMpesaMutation,
+ useCheckMpesaMutation,
 } = ordersApi;

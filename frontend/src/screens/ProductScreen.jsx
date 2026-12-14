@@ -7,8 +7,8 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { useGetProductDetailsQuery, useCreateReviewMutation } from "../slices/productsApi";
 import { useGetSessionQuery } from "../slices/usersApi";
-import { errorMessage, formatPrice } from "../utils/format";
-import useStore from "../hooks/useStore";
+import { errorMessage } from "../utils/format";
+import useMoney from "../hooks/useMoney";
 
 const TYPE_NOTES = {
  digital: "Instant download once paid",
@@ -16,7 +16,8 @@ const TYPE_NOTES = {
 };
 
 // The right-hand box: add to cart, or a link out for external products.
-const BuyBox = ({ product, qty, setQty, currency, onAdd }) => {
+const BuyBox = ({ product, qty, setQty, onAdd }) => {
+ const { browsePrice, view, displayCurrency } = useMoney();
  const type = product.type ?? "physical";
  const physical = type === "physical";
  const available = !physical || product.countInStock > 0;
@@ -28,7 +29,8 @@ const BuyBox = ({ product, qty, setQty, currency, onAdd }) => {
      <Row>
       <Col>Price:</Col>
       <Col>
-       <strong>{formatPrice(product.price, currency)}</strong>
+       <strong>{browsePrice(product.price)}</strong>
+       {view && <div className='small text-muted'>You pay in {displayCurrency}</div>}
       </Col>
      </Row>
     </ListGroup.Item>
@@ -95,7 +97,7 @@ const ProductScreen = () => {
 
  const { data: product, isLoading, error } = useGetProductDetailsQuery(productId);
  const { data: userInfo } = useGetSessionQuery();
- const { displayCurrency } = useStore();
+ const { browsePrice } = useMoney();
  const [createReview, { error: errorProductReview, isLoading: loadingReview }] =
   useCreateReviewMutation();
 
@@ -139,7 +141,7 @@ const ProductScreen = () => {
         <ListGroup.Item>
          <Rating value={product.rating} text={`${product.numReviews} reviews`} />
         </ListGroup.Item>
-        <ListGroup.Item>Price: {formatPrice(product.price, displayCurrency)}</ListGroup.Item>
+        <ListGroup.Item>Price: {browsePrice(product.price)}</ListGroup.Item>
         <ListGroup.Item>Description: {product.description}</ListGroup.Item>
        </ListGroup>
       </Col>
@@ -148,7 +150,6 @@ const ProductScreen = () => {
         product={product}
         qty={qty}
         setQty={setQty}
-        currency={displayCurrency}
         onAdd={addToCartHandler}
        />
       </Col>

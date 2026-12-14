@@ -3,6 +3,7 @@ import {
  getStoreSettings,
  saveStoreSettings,
  publicStoreSettings,
+ adminStoreSettings,
 } from "../services/storeSettings.js";
 import { requestOrigin } from "../middleware/originCheck.js";
 
@@ -17,7 +18,7 @@ export const getPublicSettings = asyncHandler(async (req, res) => {
 // @route GET /api/settings/admin
 // @access Private/Admin
 export const getAdminSettings = asyncHandler(async (req, res) => {
- res.json(await getStoreSettings());
+ res.json(adminStoreSettings(await getStoreSettings()));
 });
 
 // @desc Change store settings. Fields left out keep their current value.
@@ -42,5 +43,5 @@ export const updateSettings = asyncHandler(async (req, res) => {
    );
   }
  }
- res.json(await saveStoreSettings(body, req.user._id));
+ res.json(adminStoreSettings(await saveStoreSettings(body, req.user._id)));
 });

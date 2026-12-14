@@ -301,3 +301,81 @@ test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, test
  expect(paypalSdkRequests).toBe(0);
  check();
 });
+
+test("Kenyan shop: prices in KES, another currency to browse, paid by M-Pesa", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const shot = (name) =>
+  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+
+ // The admin turns the demo store into a KES shop with M-Pesa.
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.get("/api/settings/admin")).json();
+ const kes = await admin.put("/api/settings/admin", {
+  headers,
+  data: {
+   storeName: "Duka Ya Majuu",
+   displayCurrency: "KES",
+   exchangeRate: null,
+   paymentMethods: { paypal: false, manual: true, mpesa: true },
+   viewCurrencies: [{ code: "USD", rate: 129.5 }],
+  },
+ });
+ expect(kes.status(), await kes.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ try {
+  // ---- Browsing: KES, or roughly in USD ----
+  await page.goto("/");
+  await expect(page).toHaveTitle("Duka Ya Majuu");
+  const planner = page.locator(".card", { hasText: "[Demo] Printable Planner (download)" });
+  await expect(planner).toContainText("KES 35.00");
+  await openNav(page);
+  await page.getByLabel("Show prices in").selectOption("USD");
+  await expect(planner).toContainText("≈ USD 0.27");
+  await shot("14-browse-usd");
+  await page.getByLabel("Show prices in").selectOption("KES");
+  await expect(planner).toContainText("KES 35.00");
+
+  // ---- Checkout with M-Pesa ----
+  await planner.getByRole("link").first().click();
+  await page.getByRole("button", { name: "Add To Cart" }).click();
+  await page.getByRole("button", { name: "Proceed To Checkout" }).click();
+  await signIn(page, "john@example.com");
+  await expect(page).toHaveURL(/\/shipping$/);
+  await page.getByLabel("WhatsApp number").fill("+254712345678");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/\/payment$/);
+  await expect(page.getByLabel("PayPal or card")).toHaveCount(0);
+  await page.getByLabel("M-Pesa").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/\/placeorder$/);
+  // KES 35 + 5% tax = 36.75; M-Pesa takes whole shillings.
+  await expect(page.getByTestId("total-price")).toHaveText(money(36.75, "KES"));
+  await expect(page.getByTestId("mpesa-total")).toHaveText(money(37, "KES"));
+  await shot("15-placeorder-mpesa");
+  await page.getByRole("button", { name: "Place Order" }).click();
+
+  // ---- The prompt, then paid ----
+  await expect(page).toHaveURL(/\/order\/[0-9a-f]{24}$/);
+  const pay = page.getByTestId("mpesa-checkout");
+  await pay.getByLabel("Safaricom number").fill("0712 345 678");
+  await shot("16-order-mpesa");
+  await pay.getByRole("button", { name: "Pay KES 37.00" }).click();
+  await expect(pay).toContainText("Check your phone (254712345678)");
+  await expect(page.getByText(/^Paid on/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("mpesa-checkout")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download [Demo] Printable Planner (download)" })).toBeVisible();
+  await shot("17-order-mpesa-paid");
+  check();
+ } finally {
+  // Put the demo store back for the other tests.
+  await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+  const { mpesaConfigured, ...restore } = before; // eslint-disable-line no-unused-vars
+  const back = await admin.put("/api/settings/admin", { headers, data: restore });
+  expect(back.status(), await back.text()).toBe(200);
+  await admin.post("/api/users/logout", { headers });
+ }
+});

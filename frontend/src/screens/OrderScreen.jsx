@@ -4,7 +4,8 @@ import { Row, Col, ListGroup, Card, Button, Form } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
-import { ChargeRow, DetailsBlock, OrderLines, SummaryRow } from "../components/OrderSummary";
+import { ChargeRow, DetailsBlock, MpesaRow, OrderLines, SummaryRow } from "../components/OrderSummary";
+import MpesaCheckout from "../components/MpesaCheckout";
 import { useGetSessionQuery } from "../slices/usersApi";
 import {
  useGetOrderDetailsQuery,
@@ -113,6 +114,9 @@ const OrderScreen = () => {
  const currency = order.currency ?? displayCurrency;
  const ships = order.requiresShipping !== false;
  const isManual = order.paymentMethod === "Manual";
+ const isPayPal = order.paymentMethod === "PayPal";
+ const isMpesa = order.paymentMethod === "M-Pesa";
+ const mpesaAmount = Math.ceil(Math.round(order.totalPrice * 100) / 100);
 
  return (
   <>
@@ -145,6 +149,11 @@ const OrderScreen = () => {
         <Message variant='success'>Paid on : {order.paidAt}</Message>
        ) : (
         <Message variant='danger'>Not Paid</Message>
+       )}
+       {order.isPaid && order.paymentResult?.receipt && (
+        <p className='small'>
+         <strong>M-Pesa receipt:</strong> {order.paymentResult.receipt}
+        </p>
        )}
        {order.isPaid && userInfo?.isAdmin && order.paymentResult?.note && (
         <p className='small'>
@@ -198,7 +207,10 @@ const OrderScreen = () => {
        )}
        <SummaryRow label='TAX' value={order.taxPrice} currency={currency} testId='tax-price' />
        <SummaryRow label='TOTAL' value={order.totalPrice} currency={currency} testId='total-price' />
-       {!isManual && (
+       {isMpesa && !order.isPaid && mpesaAmount !== order.totalPrice && (
+        <MpesaRow amount={mpesaAmount} currency={currency} />
+       )}
+       {isPayPal && (
         <ChargeRow
          currency={order.chargeCurrency}
          amount={order.chargeTotal}
@@ -206,7 +218,12 @@ const OrderScreen = () => {
          displayCurrency={currency}
         />
        )}
-       {!order.isPaid && isOwner && !isManual && (
+       {!order.isPaid && isOwner && isMpesa && (
+        <ListGroup.Item>
+         <MpesaCheckout order={order} />
+        </ListGroup.Item>
+       )}
+       {!order.isPaid && isOwner && isPayPal && (
         <ListGroup.Item data-testid='paypal-checkout'>
          {payError && <Message variant='danger'>{payError}</Message>}
          <Suspense fallback={<Loader />}>

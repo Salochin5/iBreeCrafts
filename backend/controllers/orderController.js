@@ -6,7 +6,7 @@ import Order from "../models/orderModel.js";
 import Product from "../models/productModel.js";
 import DownloadLog from "../models/downloadLogModel.js";
 import { privateUploadDir } from "../config/settings.js";
-import { getStoreSettings } from "../services/storeSettings.js";
+import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
 import { toCents, fromCents, convertCents, orderCharge } from "../utils/money.js";
 import { alertNewOrder, alertPaidOrder } from "../utils/telegram.js";
 import { signDownloadToken, verifyDownloadToken } from "../utils/downloadToken.js";
@@ -20,25 +20,25 @@ import {
 } from "../utils/paypal.js";
 
 const MAX_ORDER_LINES = 100;
-export const PAYMENT_METHODS = { PayPal: "paypal", Manual: "manual" };
+export const PAYMENT_METHODS = { PayPal: "paypal", Manual: "manual", "M-Pesa": "mpesa" };
 
-const badRequest = (res, message) => {
+export const badRequest = (res, message) => {
  res.status(400);
  throw new Error(message);
 };
 
 const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
 
-const isOwner = (order, user) => {
+export const isOwner = (order, user) => {
  const ownerId = order.user?._id ?? order.user;
  return ownerId != null && ownerId.toString() === user._id.toString();
 };
 
 const lineType = (item) => item.type ?? "physical";
-const physicalLines = (order) => order.orderItems.filter((i) => lineType(i) === "physical");
+export const physicalLines = (order) => order.orderItems.filter((i) => lineType(i) === "physical");
 
 // Fire and forget: an alert must never hold up or fail the response.
-const alert = (send, order, user) => {
+export const alert = (send, order, user) => {
  const o = order.toObject ? order.toObject() : order;
  send({ ...o, user: user ?? o.user }).catch(() => {});
 };
@@ -122,11 +122,18 @@ const priceOrder = async (res, orderItems, settings) => {
   taxPrice: fromCents(taxCents),
   shippingPrice: fromCents(shippingCents),
   totalPrice: fromCents(totalCents),
+  // Exactly what M-Pesa will be asked for: whole shillings, rounded up.
+  mpesa: settings.paymentMethods.mpesa
+   ? { currency: "KES", amount: Math.ceil(totalCents / 100) }
+   : null,
   // Exactly what PayPal will be asked for.
   charge: {
    currency: settings.chargeCurrency,
    rate: settings.exchangeRate,
-   amount: fromCents(convertCents(totalCents, settings.exchangeRate)),
+   // No rate means PayPal is off and nothing is charged in another currency.
+   amount: settings.exchangeRate
+    ? fromCents(convertCents(totalCents, settings.exchangeRate))
+    : null,
   },
  };
 };
@@ -147,7 +154,7 @@ const cleanContact = (res, contact) => {
   badRequest(res, "A valid email address is required");
  }
  if (!/^\+?\d{7,15}$/.test(whatsapp)) {
-  badRequest(res, "A WhatsApp number with country code is required, e.g. +971501234567");
+  badRequest(res, "A WhatsApp number with country code is required, e.g. +254712345678");
  }
  return { name: name.trim(), email: email.trim().toLowerCase(), whatsapp };
 };
@@ -163,7 +170,8 @@ const addOrderItems = asyncHandler(async (req, res) => {
  const quote = await priceOrder(res, orderItems, settings);
 
  const methodKey = PAYMENT_METHODS[paymentMethod];
- if (!methodKey || !settings.paymentMethods[methodKey]) {
+ const available = publicStoreSettings(settings).paymentMethods;
+ if (!methodKey || !available[methodKey]) {
   badRequest(res, "Choose an available payment method");
  }
 
@@ -187,7 +195,7 @@ const addOrderItems = asyncHandler(async (req, res) => {
   details.contact = cleanContact(res, contact);
  }
 
- const { charge, orderItems: lines, ...totals } = quote;
+ const { charge, mpesa, orderItems: lines, ...totals } = quote; // eslint-disable-line no-unused-vars
  const order = await Order.create({
   ...totals,
   ...details,
@@ -240,7 +248,7 @@ const getOrderById = asyncHandler(async (req, res) => {
 
 // Loads the order for a payment step: it must exist, belong to the caller
 // and be unpaid.
-const loadOrderToPay = async (req, res) => {
+export const loadOrderToPay = async (req, res) => {
  const order = await Order.findById(req.params.id);
  if (!order) {
   res.status(404);
@@ -264,7 +272,7 @@ const lockIsFree = () => ({
  ],
 });
 
-const outOfStock = (res, name, charged = false) => {
+export const outOfStock = (res, name, charged = false) => {
  res.status(409);
  throw new Error(
   `Sorry, ${name ?? "an item in this order"} is no longer in stock.` +
@@ -274,7 +282,7 @@ const outOfStock = (res, name, charged = false) => {
 
 // Take stock for every physical line, only where enough is left. On a short
 // line, put back what was taken and return that line; otherwise null.
-const reserveStock = async (items) => {
+export const reserveStock = async (items) => {
  const taken = [];
  for (const item of items) {
   const { modifiedCount } = await Product.updateOne(
@@ -290,7 +298,7 @@ const reserveStock = async (items) => {
  return null;
 };
 
-const releaseStock = async (items) => {
+export const releaseStock = async (items) => {
  for (const item of items) {
   await Product.updateOne({ _id: item.product }, { $inc: { countInStock: item.qty } });
  }
