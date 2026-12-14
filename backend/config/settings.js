@@ -151,6 +151,7 @@ export const envStoreSettings = () => {
    manual: boolFromEnv("PAYMENT_MANUAL", true),
    mpesa: boolFromEnv("PAYMENT_MPESA", false),
   },
+  productRequests: boolFromEnv("PRODUCT_REQUESTS", true),
   manualPaymentInstructions: env(
    "MANUAL_PAYMENT_INSTRUCTIONS",
    "Message us on WhatsApp with your order number and we will send you our bank details. Your order is confirmed once the payment arrives."
@@ -317,6 +318,7 @@ export const validateStoreSettings = (s) => {
   freeShippingThreshold: number(s.freeShippingThreshold, "Free shipping threshold"),
   allowedOrigins,
   paymentMethods,
+  productRequests: s.productRequests !== false,
   manualPaymentInstructions: text(s.manualPaymentInstructions, "Manual payment instructions", 2000),
   serviceFollowUp: text(s.serviceFollowUp, "Service follow-up note", 1000),
  };

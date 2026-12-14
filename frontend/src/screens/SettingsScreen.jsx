@@ -212,6 +212,17 @@ const SettingsForm = ({ settings }) => {
       checked={s.paymentMethods.manual}
       onChange={(e) => setIn("paymentMethods", "manual")(e.target.checked)}
      />
+     <h2 className='mt-3'>Requests</h2>
+     <Form.Check
+      id='product-requests'
+      type='switch'
+      label='Buyers can ask for products from abroad'
+      checked={s.productRequests ?? true}
+      onChange={(e) => set("productRequests")(e.target.checked)}
+     />
+     <Form.Text muted className='d-block mb-2'>
+      They paste a link, you reply with an all-in price, and they pay for it like any order.
+     </Form.Text>
      <Form.Group controlId='manualPaymentInstructions' className='my-2'>
       <Form.Label>Instructions for WhatsApp or bank transfer</Form.Label>
       <Form.Control

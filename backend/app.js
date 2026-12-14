@@ -16,6 +16,7 @@ import productRoutes from "./routes/productRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import requestRoutes from "./routes/requestRoutes.js";
 
 const PAYPAL = ["https://*.paypal.com", "https://*.paypalobjects.com"];
 
@@ -62,6 +63,7 @@ const createApp = () => {
  app.use("/api/users", userRoutes);
  app.use("/api/orders", orderRoutes);
  app.use("/api/upload", uploadRoutes);
+ app.use("/api/requests", requestRoutes);
  app.use("/api/settings", settingsRoutes);
  app.get("/api/downloads/:token", protect, downloadFile);
 

@@ -12,6 +12,7 @@ const FALLBACK = {
  exchangeRate: 1,
  viewCurrencies: [],
  paymentMethods: { paypal: false, manual: false, mpesa: false },
+ productRequests: false,
  manualPaymentInstructions: "",
  serviceFollowUp: "",
 };

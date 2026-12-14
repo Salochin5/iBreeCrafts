@@ -40,7 +40,7 @@ export const OrderLines = ({ lines, currency, renderExtra }) => (
       <Image src={item.image} alt={item.name} fluid rounded />
      </Col>
      <Col>
-      <Link to={`/product/${item.product}`}>{item.name}</Link>
+      <Link to={item.request ? `/request/${item.request}` : `/product/${item.product}`}>{item.name}</Link>
      </Col>
      <Col md={4}>
       {item.qty} X {formatPrice(item.price, currency)} = {formatPrice(item.lineTotal, currency)}
