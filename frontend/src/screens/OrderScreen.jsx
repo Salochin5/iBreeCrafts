@@ -6,6 +6,7 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { ChargeRow, DetailsBlock, MpesaRow, OrderLines, SummaryRow } from "../components/OrderSummary";
 import MpesaCheckout from "../components/MpesaCheckout";
+import { OrderTracking, StatusForm } from "../components/OrderTracking";
 import { useGetSessionQuery } from "../slices/usersApi";
 import {
  useGetOrderDetailsQuery,
@@ -130,13 +131,9 @@ const OrderScreen = () => {
         requiresShipping={ships}
         shippingAddress={order.shippingAddress}
         contact={order.contact ?? { name: order.user?.name, email: order.user?.email }}
+        deliveryZone={order.deliveryZone}
        />
-       {ships &&
-        (order.isDelivered ? (
-         <Message variant='success'>Delivered on : {order.deliveredAt}</Message>
-        ) : (
-         <Message variant='danger'>Not Delivered</Message>
-        ))}
+       {ships && <OrderTracking order={order} />}
       </ListGroup.Item>
 
       <ListGroup.Item>
@@ -146,7 +143,7 @@ const OrderScreen = () => {
         {paymentLabel(order.paymentMethod)}
        </p>
        {order.isPaid ? (
-        <Message variant='success'>Paid on : {order.paidAt}</Message>
+        <Message variant='success'>Paid on {new Date(order.paidAt).toLocaleString()}</Message>
        ) : (
         <Message variant='danger'>Not Paid</Message>
        )}
@@ -253,7 +250,13 @@ const OrderScreen = () => {
        )}
        {userInfo?.isAdmin && ships && order.isPaid && !order.isDelivered && (
         <ListGroup.Item>
-         <Button type='button' className='btn btn-block my-2' onClick={() => deliverOrder(order._id)}>
+         <StatusForm key={order.status ?? "paid"} order={order} />
+         <Button
+          type='button'
+          variant='outline-success'
+          className='w-100 mt-2'
+          onClick={() => deliverOrder(order._id)}
+         >
           Mark As Delivered
          </Button>
         </ListGroup.Item>

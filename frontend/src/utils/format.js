@@ -26,3 +26,12 @@ export const whatsappLink = (number, text) =>
  number
   ? `https://wa.me/${String(number).replace(/\D/g, "")}${text ? `?text=${encodeURIComponent(text)}` : ""}`
   : "";
+
+// "amazon.com" from a product link, for lists and order lines.
+export const siteOf = (url) => {
+ try {
+  return new URL(url).hostname.replace(/^www\./, "");
+ } catch {
+  return url;
+ }
+};

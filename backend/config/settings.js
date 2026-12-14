@@ -114,6 +114,20 @@ const viewCurrenciesFromEnv = () =>
   return { code: code.toUpperCase(), rate: n };
  });
 
+// DELIVERY_ZONES=Nairobi:200:1-2,Mombasa:450:2-4
+// -> [{ name: "Nairobi", fee: 200, minDays: 1, maxDays: 2 }, ...]
+// When any are set, buyers pick one at checkout and pay its fee instead of
+// the flat shipping price.
+const deliveryZonesFromEnv = () =>
+ listFromEnv("DELIVERY_ZONES").map((item) => {
+  const [name, fee, days = ""] = item.split(":").map((x) => x.trim());
+  const [minDays, maxDays = minDays] = days.split("-").map((x) => Number(x.trim()));
+  if (!name || fee === undefined || !Number.isFinite(Number(fee)) || !Number.isFinite(minDays)) {
+   throw new Error(`DELIVERY_ZONES must look like Nairobi:200:1-2,Mombasa:450:2-4, got "${item}"`);
+  }
+  return { name, fee: Number(fee), minDays, maxDays };
+ });
+
 /** Store settings as the environment gives them (before admin overrides). */
 export const envStoreSettings = () => {
  const displayCurrency = env("DISPLAY_CURRENCY", "AED").toUpperCase();
@@ -139,6 +153,7 @@ export const envStoreSettings = () => {
   chargeCurrency,
   exchangeRate: numberFromEnv("EXCHANGE_RATE", defaultRate(displayCurrency, chargeCurrency)),
   viewCurrencies: viewCurrenciesFromEnv(),
+  deliveryZones: deliveryZonesFromEnv(),
   taxRate: numberFromEnv("TAX_RATE", 0),
   shippingPrice: numberFromEnv("SHIPPING_PRICE", 0),
   freeShippingThreshold: numberFromEnv("FREE_SHIPPING_THRESHOLD", 0),
@@ -151,6 +166,7 @@ export const envStoreSettings = () => {
    manual: boolFromEnv("PAYMENT_MANUAL", true),
    mpesa: boolFromEnv("PAYMENT_MPESA", false),
   },
+  productRequests: boolFromEnv("PRODUCT_REQUESTS", true),
   manualPaymentInstructions: env(
    "MANUAL_PAYMENT_INSTRUCTIONS",
    "Message us on WhatsApp with your order number and we will send you our bank details. Your order is confirmed once the payment arrives."
@@ -292,6 +308,22 @@ export const validateStoreSettings = (s) => {
  }
  if (viewCurrencies.length > 5) fail("At most 5 other currencies");
 
+ if (s.deliveryZones !== undefined && !Array.isArray(s.deliveryZones)) {
+  fail("Delivery areas must be a list");
+ }
+ const deliveryZones = [];
+ for (const z of s.deliveryZones ?? []) {
+  const name = text(z?.name, "Delivery area name", 60, { required: true });
+  if (deliveryZones.some((x) => x.name.toLowerCase() === name.toLowerCase())) fail(`${name} is listed twice`);
+  const minDays = number(z?.minDays, `Days for ${name}`, { max: 120 });
+  const maxDays = number(z?.maxDays ?? minDays, `Days for ${name}`, { max: 120 });
+  if (!Number.isInteger(minDays) || !Number.isInteger(maxDays) || maxDays < minDays) {
+   fail(`Days for ${name} must be whole numbers, like 1-2`);
+  }
+  deliveryZones.push({ name, fee: number(z?.fee, `Fee for ${name}`), minDays, maxDays });
+ }
+ if (deliveryZones.length > 60) fail("At most 60 delivery areas");
+
  return {
   storeName: text(s.storeName, "Store name", 60, { required: true }),
   tagline: text(s.tagline, "Tagline", 200),
@@ -315,8 +347,10 @@ export const validateStoreSettings = (s) => {
   taxRate: number(s.taxRate, "Tax rate", { max: 1 }),
   shippingPrice: number(s.shippingPrice, "Shipping price"),
   freeShippingThreshold: number(s.freeShippingThreshold, "Free shipping threshold"),
+  deliveryZones,
   allowedOrigins,
   paymentMethods,
+  productRequests: s.productRequests !== false,
   manualPaymentInstructions: text(s.manualPaymentInstructions, "Manual payment instructions", 2000),
   serviceFollowUp: text(s.serviceFollowUp, "Service follow-up note", 1000),
  };

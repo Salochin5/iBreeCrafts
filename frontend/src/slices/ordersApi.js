@@ -9,11 +9,12 @@ const orderTags = (id) => [
 export const ordersApi = apiSlice.injectEndpoints({
  endpoints: (builder) => ({
   // Server-side prices for a cart: [{ product, qty }]. Nothing is saved.
+  // With delivery areas, add deliveryZone (its name) to price delivery.
   getQuote: builder.query({
-   query: (orderItems) => ({
+   query: ({ orderItems, deliveryZone }) => ({
     url: "/api/orders/quote",
     method: "POST",
-    body: { orderItems },
+    body: { orderItems, deliveryZone },
    }),
    providesTags: ["Quote"],
    keepUnusedDataFor: 30,
@@ -85,6 +86,11 @@ export const ordersApi = apiSlice.injectEndpoints({
     method: "POST",
    }),
   }),
+  // Admin: where a paid order is now, with an optional note and date.
+  updateOrderStatus: builder.mutation({
+   query: ({ orderId, ...body }) => ({ url: `/api/orders/${orderId}/status`, method: "PUT", body }),
+   invalidatesTags: (result, error, { orderId }) => orderTags(orderId),
+  }),
   deliverOrder: builder.mutation({
    query: (orderId) => ({ url: `/api/orders/${orderId}/deliver`, method: "PUT" }),
    invalidatesTags: (result, error, orderId) => orderTags(orderId),
@@ -104,6 +110,7 @@ export const {
  useMarkOrderPaidMutation,
  useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
+ useUpdateOrderStatusMutation,
  useStartMpesaMutation,
  useCheckMpesaMutation,
 } = ordersApi;

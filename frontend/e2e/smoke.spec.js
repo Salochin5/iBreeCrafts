@@ -379,3 +379,186 @@ test("Kenyan shop: prices in KES, another currency to browse, paid by M-Pesa", a
   await admin.post("/api/users/logout", { headers });
  }
 });
+
+test("Request a product from abroad: buyer asks, shop prices it, buyer orders and pays", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const shot = (name) =>
+  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.get("/api/settings/admin")).json();
+ const kes = await admin.put("/api/settings/admin", {
+  headers,
+  data: {
+   storeName: "Duka Ya Majuu",
+   displayCurrency: "KES",
+   exchangeRate: null,
+   paymentMethods: { paypal: false, manual: true, mpesa: true },
+   productRequests: true,
+  },
+ });
+ expect(kes.status(), await kes.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ try {
+  // ---- The buyer asks ----
+  await page.goto("/login?redirect=request");
+  await signIn(page, "john@example.com");
+  await expect(page).toHaveURL(/\/request$/);
+  await page.getByLabel("Link to the product").fill("https://www.amazon.com/dp/B0E2ETEST");
+  await page.getByLabel("Size, colour, model or anything else").fill("Black, size 42");
+  await page.getByLabel("How many").fill("2");
+  await shot("18-request-form");
+  await page.getByRole("button", { name: "Ask for a price" }).click();
+  await expect(page).toHaveURL(/\/request\/[0-9a-f]{24}$/);
+  const requestUrl = page.url();
+  await expect(page.getByTestId("request-status")).toHaveText("Waiting for a price");
+  await logout(page, "John Doe");
+
+  // ---- The shop prices it ----
+  await signIn(page, "admin@example.com");
+  await openNav(page);
+  await page.getByRole("button", { name: "Admin", exact: true }).click();
+  await page.getByRole("link", { name: "Requests", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/requests$/);
+  await page.getByRole("row", { name: /amazon\.com/ }).getByText("PRICE IT").first().click();
+  await page.getByLabel("Price per item, landed (KES)").fill("4500");
+  await page.getByLabel("Delivery to the buyer (KES)").fill("300");
+  await page.getByLabel("Note for the buyer").fill("Arrives in about 2 weeks");
+  await expect(page.getByText("Buyer pays: KES 9300.00")).toBeVisible();
+  await shot("19-request-admin-price");
+  await page.getByRole("button", { name: "Send price" }).click();
+  await expect(page.getByTestId("request-status")).toHaveText("Price ready");
+  await logout(page, "Admin User");
+
+  // ---- The buyer accepts and pays by M-Pesa ----
+  await signIn(page, "john@example.com");
+  await page.goto(requestUrl);
+  await expect(page.getByTestId("request-total")).toHaveText(money(9300, "KES"));
+  await page.getByLabel("Address").fill("Moi Avenue 1");
+  await page.getByLabel("Town").fill("Nairobi");
+  await page.getByLabel("Postal code").fill("00100");
+  await page.getByLabel("M-Pesa").check();
+  await shot("20-request-accept");
+  await page.getByRole("button", { name: "Accept and place order" }).click();
+  await expect(page).toHaveURL(/\/order\/[0-9a-f]{24}$/);
+  await expect(page.getByTestId("total-price")).toHaveText(money(9300, "KES"));
+  await expect(page.getByRole("link", { name: /Request from amazon\.com: Black, size 42/ })).toBeVisible();
+  const pay = page.getByTestId("mpesa-checkout");
+  await pay.getByLabel("Safaricom number").fill("0712345678");
+  await pay.getByRole("button", { name: "Pay KES 9300.00" }).click();
+  await expect(page.getByText(/^Paid on/)).toBeVisible({ timeout: 15000 });
+  await shot("21-request-order-paid");
+
+  await page.goto(requestUrl);
+  await expect(page.getByTestId("request-status")).toHaveText("Ordered");
+  check();
+ } finally {
+  await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+  const { mpesaConfigured, ...restore } = before; // eslint-disable-line no-unused-vars
+  const back = await admin.put("/api/settings/admin", { headers, data: restore });
+  expect(back.status(), await back.text()).toBe(200);
+  await admin.post("/api/users/logout", { headers });
+ }
+});
+
+test("Delivery areas and tracking: buyer picks a town, admin moves the order along", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const shot = (name) =>
+  page.screenshot({ path: path.join(SCREENS, `${width}-${name}.png`), fullPage: true });
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.get("/api/settings/admin")).json();
+ const kes = await admin.put("/api/settings/admin", {
+  headers,
+  data: {
+   storeName: "Duka Ya Majuu",
+   displayCurrency: "KES",
+   exchangeRate: null,
+   paymentMethods: { paypal: false, manual: true, mpesa: true },
+   deliveryZones: [
+    { name: "Nairobi", fee: 200, minDays: 1, maxDays: 2 },
+    { name: "Mombasa", fee: 450, minDays: 2, maxDays: 4 },
+   ],
+  },
+ });
+ expect(kes.status(), await kes.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ try {
+  const { products } = await (await admin.get("/api/products")).json();
+  const item = products.find((p) => (p.type ?? "physical") === "physical" && p.countInStock > 0);
+  const quote = await (
+   await admin.post("/api/orders/quote", {
+    headers,
+    data: { orderItems: [{ product: item._id, qty: 1 }], deliveryZone: "Mombasa" },
+   })
+  ).json();
+  expect(quote.shippingPrice).toBe(450);
+
+  // ---- The buyer picks Mombasa at checkout ----
+  await page.goto(`/product/${item._id}`);
+  await page.getByRole("button", { name: "Add To Cart" }).click();
+  await page.getByRole("button", { name: "Proceed To Checkout" }).click();
+  await signIn(page, "john@example.com");
+  await expect(page).toHaveURL(/\/shipping$/);
+  await page.getByLabel("Delivery area").selectOption("Mombasa");
+  await page.getByLabel("Address").fill("Nkrumah Road 5");
+  await page.getByLabel("City").fill("Mombasa");
+  await page.getByLabel("Postal Code").fill("80100");
+  await page.getByLabel("Country").fill("Kenya");
+  await shot("22-delivery-area");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("M-Pesa").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/\/placeorder$/);
+  await expect(page.getByTestId("shipping-price")).toHaveText(money(450, "KES"));
+  await expect(page.getByTestId("total-price")).toHaveText(money(quote.totalPrice, "KES"));
+  await expect(page.getByTestId("delivery-area")).toContainText("Mombasa (2-4 days)");
+  await page.getByRole("button", { name: "Place Order" }).click();
+  await expect(page).toHaveURL(/\/order\/[0-9a-f]{24}$/);
+  const orderUrl = page.url();
+  await expect(page.getByTestId("expected")).toHaveText("Arrives 2-4 days after payment");
+  const pay = page.getByTestId("mpesa-checkout");
+  await pay.getByLabel("Safaricom number").fill("0712345678");
+  await pay.getByRole("button", { name: /^Pay KES/ }).click();
+  await expect(page.getByText(/^Paid on/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("expected")).toContainText("Expected between");
+  await logout(page, "John Doe");
+
+  // ---- The shop updates it ----
+  await signIn(page, "admin@example.com");
+  await page.goto(orderUrl);
+  const form = page.getByTestId("status-form");
+  await form.getByLabel("Where is it now?").selectOption("shipped");
+  await form.getByLabel("Note for the buyer (optional)").fill("On the bus to Mombasa");
+  await form.getByLabel("Expected by (optional)").fill("2026-12-30");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("order-tracking")).toContainText("On the bus to Mombasa");
+  await shot("23-tracking-admin");
+  await logout(page, "Admin User");
+
+  // ---- The buyer sees where it is ----
+  await signIn(page, "john@example.com");
+  await page.goto(orderUrl);
+  const tracking = page.getByTestId("order-tracking");
+  await expect(tracking.locator("li[aria-current='step']")).toHaveText("On the way");
+  await expect(page.getByTestId("expected")).toContainText("Expected by");
+  await expect(tracking).toContainText("On the bus to Mombasa");
+  await expect(page.getByTestId("status-form")).toHaveCount(0);
+  await shot("24-tracking-buyer");
+  check();
+ } finally {
+  await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+  const { mpesaConfigured, ...restore } = before; // eslint-disable-line no-unused-vars
+  const back = await admin.put("/api/settings/admin", { headers, data: restore });
+  expect(back.status(), await back.text()).toBe(200);
+  await admin.post("/api/users/logout", { headers });
+ }
+});

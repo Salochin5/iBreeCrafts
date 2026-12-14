@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { Form, Button, Row, Col, Table } from "react-bootstrap";
+import Message from "../components/Message";
+import Loader from "../components/Loader";
+import Meta from "../components/Meta";
+import RequestStatus from "../components/RequestStatus";
+import useStore from "../hooks/useStore";
+import { useCreateRequestMutation, useGetMyRequestsQuery } from "../slices/requestsApi";
+import { errorMessage, formatPrice, siteOf } from "../utils/format";
+
+const RequestScreen = () => {
+ const navigate = useNavigate();
+ const { storeName, productRequests, isLoading: storeLoading } = useStore();
+ const [url, setUrl] = useState("");
+ const [details, setDetails] = useState("");
+ const [qty, setQty] = useState(1);
+ const [createRequest, { isLoading: sending, error: sendError }] = useCreateRequestMutation();
+ const { data: requests, isLoading, error } = useGetMyRequestsQuery(undefined, { skip: !productRequests });
+
+ if (storeLoading) return <Loader />;
+ if (!productRequests) return <Message>This shop doesn't take requests right now.</Message>;
+
+ const submitHandler = async (e) => {
+  e.preventDefault();
+  try {
+   const created = await createRequest({ url: url.trim(), details, qty: Number(qty) }).unwrap();
+   navigate(`/request/${created._id}`);
+  } catch {
+   // shown below
+  }
+ };
+
+ return (
+  <>
+   <Meta title='Request a product' />
+   <Row>
+    <Col md={5}>
+     <h1>Request a product</h1>
+     <p className='text-muted'>
+      Seen something on Amazon, eBay, AliExpress or another shop abroad? Paste the link.
+      {storeName ? ` ${storeName}` : " We"} will reply with one price that covers the item and delivery to you,
+      and you pay only if you accept it.
+     </p>
+     {sendError && <Message variant='danger'>{errorMessage(sendError)}</Message>}
+     <Form onSubmit={submitHandler}>
+      <Form.Group controlId='requestUrl' className='mb-2'>
+       <Form.Label>Link to the product</Form.Label>
+       <Form.Control
+        type='url'
+        required
+        placeholder='https://www.amazon.com/...'
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+       />
+      </Form.Group>
+      <Form.Group controlId='requestDetails' className='mb-2'>
+       <Form.Label>Size, colour, model or anything else</Form.Label>
+       <Form.Control
+        as='textarea'
+        rows={3}
+        maxLength={1000}
+        value={details}
+        onChange={(e) => setDetails(e.target.value)}
+       />
+      </Form.Group>
+      <Form.Group controlId='requestQty' className='mb-3'>
+       <Form.Label>How many</Form.Label>
+       <Form.Control
+        type='number'
+        min={1}
+        max={20}
+        value={qty}
+        onChange={(e) => setQty(e.target.value)}
+        style={{ maxWidth: "7rem" }}
+       />
+      </Form.Group>
+      <Button type='submit' disabled={sending}>
+       Ask for a price
+      </Button>
+     </Form>
+    </Col>
+    <Col md={7}>
+     <h2>Your requests</h2>
+     {isLoading ? (
+      <Loader />
+     ) : error ? (
+      <Message variant='danger'>{errorMessage(error)}</Message>
+     ) : requests.length === 0 ? (
+      <Message>You haven't asked for anything yet.</Message>
+     ) : (
+      <Table striped hover responsive className='table-sm'>
+       <thead>
+        <tr>
+         <th>DATE</th>
+         <th>FROM</th>
+         <th>QTY</th>
+         <th>PRICE</th>
+         <th>STATUS</th>
+        </tr>
+       </thead>
+       <tbody>
+        {requests.map((r) => (
+         <tr key={r._id}>
+          <td>{r.createdAt.substring(0, 10)}</td>
+          <td>
+           <Link to={`/request/${r._id}`}>{siteOf(r.url)}</Link>
+          </td>
+          <td>{r.qty}</td>
+          <td>{r.quote?.total != null ? formatPrice(r.quote.total, r.quote.currency) : ""}</td>
+          <td>
+           <RequestStatus request={r} />
+          </td>
+         </tr>
+        ))}
+       </tbody>
+      </Table>
+     )}
+    </Col>
+   </Row>
+  </>
+ );
+};
+
+export default RequestScreen;

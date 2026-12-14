@@ -6,12 +6,16 @@ const orderItemSchema = new mongoose.Schema(
   qty: { type: Number, required: true },
   image: { type: String, required: true },
   price: { type: Number, required: true },
-  // physical | digital | service (older orders: physical)
+  // physical | digital | service | request (older orders: physical)
   type: { type: String, default: "physical" },
+  // A catalogue product, or for type "request" the buyer's product request.
   product: {
    type: mongoose.Schema.Types.ObjectId,
-   required: true,
    ref: "Product",
+  },
+  request: {
+   type: mongoose.Schema.Types.ObjectId,
+   ref: "ProductRequest",
   },
  },
  { id: false, toJSON: { virtuals: true } }
@@ -23,6 +27,19 @@ orderItemSchema.virtual("lineTotal").get(function () {
 });
 
 // One M-Pesa prompt sent to the buyer's phone (STK Push) and how it ended.
+// After payment, in this order. "delivered" also sets isDelivered.
+export const ORDER_STATUSES = ["processing", "shipped", "arrived", "out_for_delivery", "delivered"];
+
+const trackingSchema = new mongoose.Schema(
+ {
+  status: { type: String, enum: ORDER_STATUSES, required: true },
+  at: { type: Date, required: true },
+  note: { type: String },
+  by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+ },
+ { _id: false }
+);
+
 const mpesaRequestSchema = new mongoose.Schema(
  {
   checkoutRequestId: { type: String, required: true },
@@ -78,6 +95,20 @@ const orderSchema = new mongoose.Schema(
   paypalOrderId: { type: String },
   // M-Pesa prompts sent for this order, newest last.
   mpesaRequests: { type: [mpesaRequestSchema], default: undefined },
+  // The delivery area the buyer picked, as priced when they ordered.
+  deliveryZone: {
+   type: new mongoose.Schema(
+    { name: String, fee: Number, minDays: Number, maxDays: Number },
+    { _id: false }
+   ),
+   default: undefined,
+  },
+  // Where a shipped order is now. See ORDER_STATUSES; empty until the shop
+  // first updates it (the page shows "Placed" or "Paid" until then).
+  status: { type: String, enum: [...ORDER_STATUSES, null], default: null },
+  tracking: { type: [trackingSchema], default: undefined },
+  // The shop's own date, when it knows better than the delivery area's days.
+  expectedBy: { type: Date },
   // Set while a capture is running, so two captures cannot run at once.
   captureStartedAt: { type: Date },
   paymentResult: {

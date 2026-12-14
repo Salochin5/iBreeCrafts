@@ -7,6 +7,7 @@ import Meta from "../components/Meta";
 import { useGetProfileQuery, useUpdateProfileMutation } from "../slices/usersApi";
 import { useGetMyOrdersQuery } from "../slices/ordersApi";
 import { errorMessage, formatPrice } from "../utils/format";
+import { statusLabel } from "../utils/tracking";
 
 const ProfileForm = ({ user }) => {
  const [name, setName] = useState(user.name);
@@ -122,7 +123,7 @@ const ProfileScreen = () => {
         <th>DATE</th>
         <th>TOTAL</th>
         <th>PAID</th>
-        <th>DELIVERED</th>
+        <th>STATUS</th>
         <th></th>
        </tr>
       </thead>
@@ -133,7 +134,7 @@ const ProfileScreen = () => {
          <td>{order.createdAt.substring(0, 10)}</td>
          <td>{formatPrice(order.totalPrice, order.currency)}</td>
          <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
-         <td>{order.isDelivered ? order.deliveredAt.substring(0, 10) : <NotYet />}</td>
+         <td>{statusLabel(order)}</td>
          <td>
           <Button as={Link} to={`/order/${order._id}`} className='btn-sm my-2' variant='light'>
            Details

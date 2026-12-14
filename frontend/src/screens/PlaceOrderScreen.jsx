@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { Button, Row, Col, ListGroup, Card } from "react-bootstrap";
 import { useDispatch, useSelector } from "react-redux";
 import Message from "../components/Message";
@@ -24,7 +24,10 @@ const PlaceOrderScreen = () => {
   data: quote,
   isLoading: quoting,
   error: quoteError,
- } = useGetQuoteQuery(lines, { skip: lines.length === 0 });
+ } = useGetQuoteQuery(
+  { orderItems: lines, deliveryZone: cart.shippingAddress?.zone },
+  { skip: lines.length === 0 }
+ );
  const [createOrder, { isLoading: placing, error }] = useCreateOrderMutation();
 
  if (placedId) return <Navigate to={`/order/${placedId}`} replace />;
@@ -34,7 +37,7 @@ const PlaceOrderScreen = () => {
   const hasDetails = quote.requiresShipping
    ? cart.shippingAddress?.address
    : cart.contactDetails?.whatsapp;
-  if (!hasDetails) return <Navigate to='/shipping' replace />;
+  if (!hasDetails || quote.deliveryPending) return <Navigate to='/shipping' replace />;
  }
  if (!cart.paymentMethod) return <Navigate to='/payment' replace />;
 
@@ -44,7 +47,7 @@ const PlaceOrderScreen = () => {
     orderItems: lines,
     paymentMethod: cart.paymentMethod,
     ...(quote.requiresShipping
-     ? { shippingAddress: cart.shippingAddress }
+     ? { shippingAddress: cart.shippingAddress, deliveryZone: cart.shippingAddress.zone }
      : { contact: cart.contactDetails }),
    }).unwrap();
    setPlacedId(order._id);
@@ -67,6 +70,7 @@ const PlaceOrderScreen = () => {
          requiresShipping={quote.requiresShipping}
          shippingAddress={cart.shippingAddress}
          contact={cart.contactDetails}
+         deliveryZone={quote.deliveryZone}
         />
        </ListGroup.Item>
       )}
@@ -108,6 +112,7 @@ const PlaceOrderScreen = () => {
        {(quoteError || error) && (
         <ListGroup.Item>
          <Message variant='danger'>{errorMessage(error || quoteError)}</Message>
+         {cart.shippingAddress?.zone && <Link to='/shipping'>Change delivery area</Link>}
         </ListGroup.Item>
        )}
        <ListGroup.Item>

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { Row, Col, ListGroup, Image } from "react-bootstrap";
 import { formatPrice } from "../utils/format";
+import { daysText } from "../utils/tracking";
 
 // Amounts here are always the server's (quote or stored order): display only.
 export const SummaryRow = ({ label, value, currency, testId }) => (
@@ -40,7 +41,7 @@ export const OrderLines = ({ lines, currency, renderExtra }) => (
       <Image src={item.image} alt={item.name} fluid rounded />
      </Col>
      <Col>
-      <Link to={`/product/${item.product}`}>{item.name}</Link>
+      <Link to={item.request ? `/request/${item.request}` : `/product/${item.product}`}>{item.name}</Link>
      </Col>
      <Col md={4}>
       {item.qty} X {formatPrice(item.price, currency)} = {formatPrice(item.lineTotal, currency)}
@@ -53,7 +54,7 @@ export const OrderLines = ({ lines, currency, renderExtra }) => (
 );
 
 // Where the order goes: an address if anything ships, else contact details.
-export const DetailsBlock = ({ requiresShipping, shippingAddress, contact }) =>
+export const DetailsBlock = ({ requiresShipping, shippingAddress, contact, deliveryZone }) =>
  requiresShipping ? (
   <>
    <h2>SHIPPING</h2>
@@ -62,6 +63,12 @@ export const DetailsBlock = ({ requiresShipping, shippingAddress, contact }) =>
     {shippingAddress?.address}, {shippingAddress?.city}, {shippingAddress?.postalCode},{" "}
     {shippingAddress?.country}
    </p>
+   {deliveryZone && (
+    <p data-testid='delivery-area'>
+     <strong>DELIVERY AREA : </strong>
+     {deliveryZone.name} ({daysText(deliveryZone)})
+    </p>
+   )}
   </>
  ) : (
   <>

@@ -250,3 +250,21 @@ Goal: a store that sells in Kenyan shillings and takes M-Pesa, first for Duka Ya
 ## Before taking real money
 - Sandbox first: create an app on developer.safaricom.co.ke, set `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`, keep the test shortcode and passkey from `.env.example`, set `MPESA_CALLBACK_URL` to the store's public https address and a random `MPESA_CALLBACK_SECRET`, then pay a test order from a sandbox number.
 - Going live needs a Paybill or Till from Safaricom and their production keys (`MPESA_ENV=production`).
+
+# E3b: Request a product (branch `e3b-requests`)
+
+Goal: the heart of Duka Ya Majuu. A buyer sees something abroad, pastes the link, gets one all-in price, and pays for it like any order.
+
+## How it works
+- "Request a product" in the navbar (signed-in buyers; it sends others to sign in first). The buyer pastes the link, adds size, colour or model, and a quantity from 1 to 20. A buyer can have 20 open requests at most.
+- The shop gets a Telegram alert. Admin > Requests lists them, newest first, filtered by status.
+- The admin gives a price: price per item landed in Kenya, delivery to the buyer, a note (for example how long it takes) and how many days the price holds (7 by default, 1 to 60). The total is items plus delivery, in the store currency. No tax is added on top, so the price the buyer sees is the price they pay.
+- The buyer sees "Price ready" (a count also shows next to the navbar link) and can accept it: address, payment method, "Accept and place order". That creates a normal order at exactly the quoted price, paid by M-Pesa, PayPal or WhatsApp and bank transfer, and shown on the order like any other.
+- One quote makes one order: the request is claimed before the order is created. The buyer can't accept an expired price; the admin can price it again.
+- The admin can decline with a reason the buyer sees, and the buyer can cancel while the request is still open.
+- The shop never copies pictures from other sites: request lines on orders use a plain "From abroad" picture.
+- A shop that doesn't want this switches it off in Admin > Settings (or `PRODUCT_REQUESTS=false`).
+
+## Tests
+- `backend/tests/requests.test.js`: link and quantity checks, who can see what, quote maths, accepting (method, address, only the buyer, only once), expired prices, cancel and decline, paying the order by M-Pesa, switching the feature off.
+- Playwright at 390 and 1280 px: buyer asks, admin prices it, buyer accepts, pays by M-Pesa against the fake Daraja. Screens 18 to 21 in `docs/e2a-screens`.
