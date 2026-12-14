@@ -9,6 +9,7 @@ import { privateUploadDir } from "../config/settings.js";
 import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
 import { toCents, fromCents, convertCents, orderCharge } from "../utils/money.js";
 import { alertNewOrder, alertPaidOrder } from "../utils/telegram.js";
+import { emailOrderPlaced, emailOrderPaid, emailOrderStatus } from "../services/customerEmails.js";
 import { signDownloadToken, verifyDownloadToken } from "../utils/downloadToken.js";
 import {
  createPayPalOrder,
@@ -231,6 +232,7 @@ const addOrderItems = asyncHandler(async (req, res) => {
  });
 
  alert(alertNewOrder, order, req.user);
+ emailOrderPlaced(order._id);
  res.status(201).json(order);
 });
 
@@ -495,6 +497,7 @@ const capturePayPalOrderForOrder = asyncHandler(async (req, res) => {
 
   stockTaken = false; // kept: the order is paid
   alert(alertPaidOrder, updatedOrder, req.user);
+  emailOrderPaid(updatedOrder._id);
   res.json(updatedOrder);
  } finally {
   if (stockTaken) await releaseStock(physical);
@@ -548,6 +551,7 @@ const markOrderPaid = asyncHandler(async (req, res) => {
  }
 
  alert(alertPaidOrder, updatedOrder);
+ emailOrderPaid(updatedOrder._id);
  res.json(updatedOrder);
 });
 
@@ -665,7 +669,9 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
    order.tracking = [...(order.tracking ?? []), { status: "delivered", at: new Date(), by: req.user._id }];
   }
 
+  const tracked = order.isModified("tracking");
   const updatedOrder = await order.save();
+  if (tracked) emailOrderStatus(updatedOrder._id);
 
   res.json(updatedOrder);
  } else {
@@ -711,12 +717,16 @@ const updateOrderStatus = asyncHandler(async (req, res) => {
    { status, at: new Date(), by: req.user._id, ...(cleanNote ? { note: cleanNote } : {}) },
   ];
  }
+ const tracked = status !== order.status || Boolean(cleanNote);
  order.status = status;
  if (status === "delivered" && !order.isDelivered) {
   order.isDelivered = true;
   order.deliveredAt = Date.now();
  }
- res.json(await order.save());
+ const saved = await order.save();
+ // The buyer hears about each new step or note, not about a date change alone.
+ if (tracked) emailOrderStatus(saved._id);
+ res.json(saved);
 });
 
 // @desc Get logged in user orders

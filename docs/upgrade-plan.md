@@ -268,3 +268,39 @@ Goal: the heart of Duka Ya Majuu. A buyer sees something abroad, pastes the link
 ## Tests
 - `backend/tests/requests.test.js`: link and quantity checks, who can see what, quote maths, accepting (method, address, only the buyer, only once), expired prices, cancel and decline, paying the order by M-Pesa, switching the feature off.
 - Playwright at 390 and 1280 px: buyer asks, admin prices it, buyer accepts, pays by M-Pesa against the fake Daraja. Screens 18 to 21 in `docs/e2a-screens`.
+
+# E3c: Delivery areas and order tracking (branch `e3c-delivery`)
+
+Goal: buyers know what delivery costs where they live, how long it takes, and where their order is.
+
+## How it works
+- Admin > Settings > Delivery areas: one line per town or area, as `Nairobi, 200, 1-2` (name, fee, days after payment). Also `DELIVERY_ZONES` in `.env`. With no areas set, the single shipping price applies as before.
+- At checkout the buyer picks their area; the fee and days show in the order summary. Free delivery above the threshold still applies. The order keeps the area it was priced with.
+- Once paid, the admin moves the order through Being prepared, On the way, Arrived in the country, Out for delivery and Delivered, forward only, with an optional note for the buyer and an expected date. Mark As Delivered records the last step too.
+- The buyer's order page shows the steps, the notes and the expected date (the shop's date, or the area's days counted from payment). My orders and Admin > Orders have a status column.
+
+## Tests
+- `backend/tests/delivery.test.js`: area rules, pricing by area, free delivery, orders keeping their area, status steps (paid only, forward only, admin only), notes and dates.
+- Playwright at 390 and 1280 px: screens 22 to 24 in `docs/e2a-screens`.
+
+# E3d: Emails to buyers (branch `e3d-emails`)
+
+Goal: buyers hear from the shop without the shop writing to each one.
+
+## What buyers get
+- Order placed: the items, delivery, total, how to pay (with the shop's instructions for WhatsApp or bank transfer) and how long delivery takes.
+- Payment received: the amount and method (with the M-Pesa receipt code), and what happens next.
+- Each delivery step, with the shop's note and expected date. A change of date alone sends nothing.
+- Request priced (the all-in price and how long it holds) and request declined (with the reason).
+- Each email has a plain-text part and links back to the order or request. Replies go to the store's contact email.
+
+## How it works
+- Sent through an email API over HTTPS (Resend or Brevo), with no new package. Emails go out after the response, so a slow or failing provider never holds up or breaks an order.
+- Off until `EMAIL_PROVIDER`, `EMAIL_API_KEY` and `EMAIL_FROM` are set. Admin > Settings says whether emails are on.
+
+## Before turning it on
+- Make a Resend or Brevo account, add the store's domain (for example dukayamajuu.com) and add the DNS records they give you, so mail isn't marked as spam.
+- Set the three `EMAIL_` values and `PUBLIC_URL` on the server, then place a test order with your own email.
+
+## Tests
+- `backend/tests/emails.test.js`, against a fake email API: setup rules, each email and its content, HTML escaping, Brevo's request shape, emails off, a failing provider.
