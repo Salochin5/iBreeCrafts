@@ -219,6 +219,19 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  await page.waitForLoadState("networkidle");
  await shot("8-admin-settings");
 
+ // ---- The admin's front page is a dashboard, not the shop window ----
+ await page.goto("/");
+ await expect(page.getByRole("heading", { level: 1 })).toContainText(/Good|Working late/);
+ await expect(page.locator(".hero")).toHaveCount(0);
+ await expect(page.locator(".dash-tile")).toHaveCount(4);
+ await expect(page.getByText("Sales today")).toBeVisible();
+ await expect(page.getByRole("heading", { name: "Latest orders" })).toBeVisible();
+ await page.waitForLoadState("networkidle");
+ await shot("8b-admin-dashboard");
+ await page.getByRole("link", { name: "See the shop as a buyer" }).click();
+ await expect(page).toHaveURL(/\/\?shop=1$/);
+ await expect(page.locator(".hero h1")).toBeVisible();
+
  check();
 });
 
@@ -764,6 +777,9 @@ test("Night mode: the button switches the look and the store remembers it", asyn
  await page.goto("/login");
  await signIn(page, "admin@example.com");
  await expect(page).toHaveURL(/\/$/);
+ await expect(page.locator(".dash-tile")).toHaveCount(4);
+ await page.waitForLoadState("networkidle");
+ await shot("27a-night-admin-dashboard");
  await page.goto("/admin/productlist");
  await expect(page.locator("table tbody tr").first()).toBeVisible();
  await shot("27-night-admin-products");

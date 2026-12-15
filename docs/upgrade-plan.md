@@ -403,3 +403,17 @@ A shopper's request was saved and the Telegram alert went out, but an admin who 
 ## Tests
 - Backend: `backend/tests/api.test.js` (payment sent: owner only, transfer orders only, one ping; change method: owner only, available methods only, same total, not once paid; PayPal hidden without keys).
 - Playwright: View and pay from the list, View order after paying, copy the order number, Open WhatsApp link, switch to PayPal and back, I've sent the payment, the admin sees it.
+
+# Admin dashboard
+
+An admin isn't shopping, so their front page (`/`) is now a dashboard:
+sales today and over the last 7 days (with a bar chart), requests waiting
+for a price (with Millie's drafts), payments buyers say they've sent,
+paid orders waiting to ship, products running low, and the latest orders.
+"See the shop as a buyer" (`/?shop=1`) shows the shop window. Any filter on
+the front page shows the shop too, and the Admin menu has a Dashboard link.
+
+The numbers come from `GET /api/dashboard` (admins only). Sales count paid
+orders in the shop's own currency, by the day they were paid. The page
+refreshes every minute and when the tab gets focus. No buyer emails or
+addresses are sent to it.
