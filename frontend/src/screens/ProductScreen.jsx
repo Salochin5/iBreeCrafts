@@ -5,7 +5,12 @@ import Rating from "../components/Rating";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
-import { useGetProductDetailsQuery, useCreateReviewMutation } from "../slices/productsApi";
+import Product from "../components/Product";
+import {
+ useGetProductDetailsQuery,
+ useCreateReviewMutation,
+ useGetSimilarProductsQuery,
+} from "../slices/productsApi";
 import { useGetSessionQuery } from "../slices/usersApi";
 import { errorMessage } from "../utils/format";
 import useMoney from "../hooks/useMoney";
@@ -114,6 +119,26 @@ const BuyBox = ({ product, qty, setQty, onAdd }) => {
  );
 };
 
+// Up to four similar products, under the reviews.
+const AlsoLike = ({ productId }) => {
+ const { data: similar } = useGetSimilarProductsQuery(productId);
+ if (!similar?.length) return null;
+ return (
+  <section className='also-like' aria-labelledby='also-like-title'>
+   <h2 className='section-title' id='also-like-title'>
+    You may also like
+   </h2>
+   <Row className='g-3 g-md-4'>
+    {similar.map((p) => (
+     <Col key={p._id} xs={6} md={4} lg={3}>
+      <Product product={p} />
+     </Col>
+    ))}
+   </Row>
+  </section>
+ );
+};
+
 const ProductScreen = () => {
  const { id: productId } = useParams();
  const navigate = useNavigate();
@@ -149,6 +174,12 @@ const ProductScreen = () => {
    <nav className='crumbs' aria-label='Breadcrumb'>
     <Link to='/'>Home</Link>
     <span aria-hidden='true'>/</span>
+    {product?.category?.trim() && product.category !== "Sample category" && (
+     <>
+      <Link to={`/category/${encodeURIComponent(product.category.trim())}`}>{product.category.trim()}</Link>
+      <span aria-hidden='true'>/</span>
+     </>
+    )}
     <span>{product?.name ?? "Product"}</span>
    </nav>
    {isLoading ? (
@@ -244,6 +275,7 @@ const ProductScreen = () => {
        </Col>
       </Row>
      </section>
+     <AlsoLike productId={productId} />
     </>
    )}
   </div>

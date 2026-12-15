@@ -38,6 +38,28 @@ const categoryFilter = (category) => ({
 
 const queryText = (value) => (typeof value === "string" ? value.trim().slice(0, 100) : "");
 
+// Shopper's sort choices; anything else keeps the shop's own order (oldest first).
+const SORTS = {
+ newest: { createdAt: -1, _id: -1 },
+ "price-asc": { price: 1, _id: 1 },
+ "price-desc": { price: -1, _id: 1 },
+ rating: { rating: -1, numReviews: -1, _id: 1 },
+};
+const DEFAULT_SORT = { createdAt: 1, _id: 1 };
+
+// A price bound from the query, or undefined when missing or not a number >= 0.
+const priceBound = (value) => {
+ if (typeof value !== "string" || value.trim() === "") return undefined;
+ const n = Number(value);
+ return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+
+// Physical products with stock, plus digital, service and external ones,
+// which keep no stock. A product with no type is physical (older data).
+const IN_STOCK = {
+ $or: [{ countInStock: { $gt: 0 } }, { type: { $exists: true, $ne: "physical" } }],
+};
+
 // @desc Fetch products (published only; admins may add ?drafts=1).
 //       ?keyword= searches name, brand, category and description;
 //       ?category= keeps one category.
@@ -53,12 +75,19 @@ const getProducts = asyncHandler(async (req, res) => {
  const parts = [];
  if (keyword) parts.push(searchFilter(keyword));
  if (category) parts.push(categoryFilter(category));
+ const min = priceBound(req.query.minPrice);
+ const max = priceBound(req.query.maxPrice);
+ if (min !== undefined || max !== undefined) {
+  parts.push({ price: { ...(min !== undefined && { $gte: min }), ...(max !== undefined && { $lte: max }) } });
+ }
+ if (req.query.inStock === "1") parts.push(IN_STOCK);
  if (!(isAdmin(req) && req.query.drafts === "1")) parts.push(PUBLISHED);
  const filter = parts.length ? { $and: parts } : {};
+ const sort = (typeof req.query.sort === "string" && Object.hasOwn(SORTS, req.query.sort) && SORTS[req.query.sort]) || DEFAULT_SORT;
 
  const count = await Product.countDocuments(filter);
  const products = await Product.find(filter)
-  .sort({ createdAt: 1, _id: 1 })
+  .sort(sort)
   .limit(pageSize)
   .skip(pageSize * (page - 1));
 
@@ -265,6 +294,52 @@ const getTopProducts = asyncHandler(async (req, res) => {
  res.json(products);
 });
 
+// @desc Up to 4 products like this one: its category first, best rated,
+//       then the shop's best rated to fill the row.
+// @route GET /api/products/:id/similar
+// @access Public
+const getSimilarProducts = asyncHandler(async (req, res) => {
+ const product = await Product.findById(req.params.id);
+ if (!product || (product.isPublished === false && !isAdmin(req))) notFound(res);
+
+ const wanted = 4;
+ const others = { $and: [PUBLISHED, { _id: { $ne: product._id } }] };
+ const category = String(product.category ?? "").trim();
+ const same = category
+  ? await Product.find({ $and: [others, categoryFilter(category)] })
+     .sort({ rating: -1, numReviews: -1, _id: 1 })
+     .limit(wanted)
+  : [];
+ const fill =
+  same.length < wanted
+   ? await Product.find({ $and: [others, { _id: { $nin: same.map((p) => p._id) } }] })
+      .sort({ rating: -1, numReviews: -1, _id: 1 })
+      .limit(wanted - same.length)
+   : [];
+ res.json([...same, ...fill]);
+});
+
+// @desc A few published products matching what a shopper is typing.
+// @route GET /api/products/suggest?q=
+// @access Public
+const suggestProducts = asyncHandler(async (req, res) => {
+ const q = queryText(req.query.q);
+ if (q.length < 2) return res.json([]);
+ const products = await Product.find({ $and: [searchFilter(q), PUBLISHED] })
+  .select("name image price brand category")
+  .sort({ rating: -1, numReviews: -1, _id: 1 })
+  .limit(6)
+  .lean();
+ // Names that start with the words come first ("pho" puts "Phone case" above "Smartphone").
+ const starts = (p) => (p.name.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1);
+ res.json(
+  products
+   .map((p, i) => ({ p, i }))
+   .sort((a, b) => starts(a.p) - starts(b.p) || a.i - b.i)
+   .map(({ p }) => ({ _id: p._id, name: p.name, image: p.image, price: p.price, category: p.category }))
+ );
+});
+
 // @desc The shop's categories with how many products each has and a
 //       picture (from its best-rated product), most products first.
 // @route GET /api/products/categories
@@ -283,6 +358,8 @@ const getCategories = asyncHandler(async (req, res) => {
 
 export {
  getCategories,
+ getSimilarProducts,
+ suggestProducts,
  getProducts,
  getProductById,
  deleteProduct,
