@@ -423,3 +423,7 @@ addresses are sent to it.
 On the request form, a shopper can add up to 3 screenshots of their choices on the shop's page (colour, size and so on), as well as writing details. Each must be a jpg, png or webp under 5 MB, and the server checks the file's first bytes, not only its name.
 
 The pictures are kept in the private folder (`PRIVATE_UPLOAD_DIR/requests`), never in the public uploads folder. Only the shopper who asked and the shop's admins can open them, at `/api/requests/<id>/screenshots/<n>`. Millie gets their links in her webhook and fetches them with her key. The request page shows them to the shopper and the admin, the admin list and dashboard show a camera with the count, and the Telegram ping says how many came. If the request fails (bad link, too many open requests), its pictures are deleted.
+
+# Millie on the laptop
+
+Millie's own side now ships with the store, in `scout/`. `npm run scout` starts her (and `npm run dev` starts her with the store). She listens on this computer only, checks the store's signature on each request, reads the price and weight from the shop's page, and sends the draft back with her key. Pages she can't price come back as "Price by hand" with the reason. Setup is in `docs/millie-scout.md`.
