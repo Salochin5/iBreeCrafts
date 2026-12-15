@@ -527,6 +527,75 @@ test("A shopper's request reaches the admin's open page without a reload", async
  }
 });
 
+test("Millie drafts a price as soon as a shopper asks; the admin checks it and sends it", async ({ browser }, testInfo) => {
+ test.skip(testInfo.project.name !== "1280", "one width is enough for two browsers");
+ const adminCtx = await browser.newContext();
+ const shopCtx = await browser.newContext();
+ const admin = await adminCtx.newPage();
+ const shopper = await shopCtx.newPage();
+ const headers = { Origin: ORIGIN };
+ await admin.request.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.request.get("/api/settings/admin")).json();
+ const set = await admin.request.put("/api/settings/admin", {
+  headers,
+  data: { productRequests: true, requestPricing: { perKg: 20, minFee: 15, markupPercent: 10, usdRate: 3.6725 } },
+ });
+ expect(set.status(), await set.text()).toBe(200);
+ try {
+  await admin.goto("/admin/settings");
+  await expect(admin.getByTestId("scout-status")).toContainText("Millie gets each new request");
+  await expect(admin.getByLabel("Markup on the item (%)")).toHaveValue("10");
+
+  // The shopper asks.
+  await shopCtx.request.post("/api/users/login", { headers, data: { email: "john@example.com", password: "123456" } });
+  const asked = await shopCtx.request.post("/api/requests", {
+   headers,
+   data: { url: "https://www.amazon.com/dp/B0MILLIE1", qty: 1 },
+  });
+  expect(asked.status(), await asked.text()).toBe(201);
+  const { _id: id } = await asked.json();
+
+  // Millie finds it at USD 10 and 0.5 kg. 10 × 3.6725 + 10% = 40.40, rounded
+  // up to 41; delivery 0.5 kg × 20 = 10, so the 15 minimum applies.
+  const drafted = await shopper.request.put(`/api/scout/requests/${id}/draft`, {
+   headers: { Authorization: "Bearer e2e-scout-key" },
+   data: { price: 10, currency: "USD", weightKg: 0.5, title: "Desk lamp", note: "In stock, ships in 2 days" },
+  });
+  expect(drafted.status(), await drafted.text()).toBe(200);
+
+  // The shopper still sees only "waiting".
+  await shopper.goto(`/request/${id}`);
+  await expect(shopper.getByTestId("request-status")).toHaveText("Waiting for a price");
+  await expect(shopper.getByText("Desk lamp")).toHaveCount(0);
+
+  await admin.goto("/admin/requests");
+  const row = admin.getByRole("row", { name: /B0MILLIE1|amazon\.com/ }).filter({ has: admin.getByTestId("draft-badge") });
+  await expect(row.getByTestId("draft-badge")).toHaveText("Draft ready");
+  await expect(row).toContainText("AED 56.00 (draft)");
+
+  await admin.goto(`/request/${id}`);
+  const card = admin.getByTestId("scout-draft");
+  await expect(card).toContainText("Millie's draft");
+  await expect(card).toContainText("Desk lamp");
+  await expect(admin.getByTestId("draft-total")).toHaveText(money(56));
+  await expect(admin.getByLabel("Price per item, landed (AED)")).toHaveValue("41");
+  await expect(admin.getByLabel("Delivery to the buyer (AED)")).toHaveValue("15");
+  await admin.getByLabel("Delivery to the buyer (AED)").fill("20");
+  await expect(admin.getByText("Buyer pays: AED 61.00")).toBeVisible();
+  await admin.getByRole("button", { name: "Send price" }).click();
+  await expect(admin.getByTestId("request-status")).toHaveText("Price ready");
+  await expect(admin.getByTestId("scout-draft")).toHaveCount(0);
+
+  await shopper.reload();
+  await expect(shopper.getByTestId("request-total")).toHaveText(money(61));
+ } finally {
+  const { mpesaConfigured, emailConfigured, scoutConfigured, scoutName, ...restore } = before; // eslint-disable-line no-unused-vars
+  await admin.request.put("/api/settings/admin", { headers, data: restore });
+  await adminCtx.close();
+  await shopCtx.close();
+ }
+});
+
 test("Delivery areas and tracking: buyer picks a town, admin moves the order along", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
  // From the top, so the sticky header sits where a visitor sees it.

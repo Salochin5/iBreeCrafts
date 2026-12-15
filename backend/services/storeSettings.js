@@ -2,6 +2,7 @@ import Setting from "../models/settingModel.js";
 import { envStoreSettings, validateStoreSettings } from "../config/settings.js";
 import { mpesaReady } from "../utils/mpesa.js";
 import { emailReady } from "../utils/email.js";
+import { scoutReady, scoutName } from "../utils/scout.js";
 
 const KEY = "store";
 const TTL_MS = 30 * 1000;
@@ -45,9 +46,12 @@ export const clearStoreSettingsCache = () => {
  cache = null;
 };
 
-/** What any visitor may see (no allowed-origins list). M-Pesa shows only once its keys are set. */
+/**
+ * What any visitor may see (no allowed-origins list, no request pricing
+ * rules). M-Pesa shows only once its keys are set.
+ */
 export const publicStoreSettings = (s) => {
- const { allowedOrigins, ...rest } = s; // eslint-disable-line no-unused-vars
+ const { allowedOrigins, requestPricing, ...rest } = s; // eslint-disable-line no-unused-vars
  return {
   ...rest,
   paymentMethods: { ...rest.paymentMethods, mpesa: rest.paymentMethods.mpesa && mpesaReady() },
@@ -55,4 +59,10 @@ export const publicStoreSettings = (s) => {
 };
 
 /** Settings for the admin page, with whether the server has M-Pesa keys. */
-export const adminStoreSettings = (s) => ({ ...s, mpesaConfigured: mpesaReady(), emailConfigured: emailReady() });
+export const adminStoreSettings = (s) => ({
+ ...s,
+ mpesaConfigured: mpesaReady(),
+ emailConfigured: emailReady(),
+ scoutConfigured: scoutReady(),
+ scoutName: scoutName(),
+});

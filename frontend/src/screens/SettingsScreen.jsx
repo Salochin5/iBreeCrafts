@@ -94,6 +94,13 @@ const SettingsForm = ({ settings }) => {
      const [minDays, maxDays = minDays] = days.split("-").map((x) => Number(x.trim()));
      return { name, fee: fee === "" ? NaN : Number(fee), minDays, maxDays };
     }),
+   requestPricing: {
+    perKg: Number(s.requestPricing?.perKg ?? 0),
+    minFee: Number(s.requestPricing?.minFee ?? 0),
+    markupPercent: Number(s.requestPricing?.markupPercent ?? 0),
+    usdRate:
+     s.requestPricing?.usdRate === "" || s.requestPricing?.usdRate == null ? null : Number(s.requestPricing.usdRate),
+   },
    taxRate: Number(s.taxRate),
    shippingPrice: Number(s.shippingPrice),
    freeShippingThreshold: Number(s.freeShippingThreshold),
@@ -278,6 +285,61 @@ const SettingsForm = ({ settings }) => {
      />
      <Form.Text muted className='d-block mb-2'>
       They paste a link, you reply with an all-in price, and they pay for it like any order.
+     </Form.Text>
+     <p className='mb-2' data-testid='scout-status'>
+      {settings.scoutConfigured
+       ? `${settings.scoutName} gets each new request as soon as it arrives and drafts a price with the rules below. You check it and press Send price.`
+       : `${settings.scoutName || "Millie"} is off. To have her draft prices, set SCOUT_WEBHOOK_URL, SCOUT_WEBHOOK_SECRET and SCOUT_API_KEY on the server (.env).`}
+     </p>
+     <Row>
+      <Col sm={6}>
+       <Text
+        id='requestPerKg'
+        label={`Delivery per kg (${s.displayCurrency})`}
+        type='number'
+        step='any'
+        min='0'
+        value={s.requestPricing?.perKg ?? 0}
+        onChange={setIn("requestPricing", "perKg")}
+       />
+      </Col>
+      <Col sm={6}>
+       <Text
+        id='requestMinFee'
+        label={`Minimum delivery (${s.displayCurrency})`}
+        type='number'
+        step='any'
+        min='0'
+        value={s.requestPricing?.minFee ?? 0}
+        onChange={setIn("requestPricing", "minFee")}
+       />
+      </Col>
+      <Col sm={6}>
+       <Text
+        id='requestMarkup'
+        label='Markup on the item (%)'
+        type='number'
+        step='any'
+        min='0'
+        value={s.requestPricing?.markupPercent ?? 0}
+        onChange={setIn("requestPricing", "markupPercent")}
+       />
+      </Col>
+      <Col sm={6}>
+       <Text
+        id='requestUsdRate'
+        label={`${s.displayCurrency} per 1 USD`}
+        type='number'
+        step='any'
+        min='0'
+        value={s.requestPricing?.usdRate ?? ""}
+        onChange={setIn("requestPricing", "usdRate")}
+        hint='For prices found in dollars.'
+       />
+      </Col>
+     </Row>
+     <Form.Text muted className='d-block mb-2'>
+      Draft = item price × rate + markup, rounded up; delivery = weight × quantity × rate per kg, at least the minimum.
      </Form.Text>
      <Form.Group controlId='manualPaymentInstructions' className='my-2'>
       <Form.Label>Instructions for WhatsApp or bank transfer</Form.Label>

@@ -40,6 +40,8 @@ const daraja = http.createServer((req, res) => {
  let raw = "";
  req.on("data", (c) => (raw += c));
  req.on("end", () => {
+  // Fake Millie: takes every new request and does nothing (the test drafts).
+  if (req.url === "/millie") return send({ ok: true });
   if (req.url.startsWith("/oauth/v1/generate")) {
    return send({ access_token: "e2e-mpesa-token", expires_in: "3599" });
   }
@@ -69,6 +71,9 @@ Object.assign(process.env, {
  MPESA_PASSKEY: "e2e",
  MPESA_CALLBACK_URL: "https://shop.e2e.invalid",
  MPESA_CALLBACK_SECRET: crypto.randomBytes(16).toString("hex"),
+ SCOUT_WEBHOOK_URL: `http://127.0.0.1:${daraja.address().port}/millie`,
+ SCOUT_WEBHOOK_SECRET: crypto.randomBytes(16).toString("hex"),
+ SCOUT_API_KEY: "e2e-scout-key",
 });
 
 const { default: createApp } = await import("../app.js");

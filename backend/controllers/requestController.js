@@ -4,6 +4,8 @@ import Order from "../models/orderModel.js";
 import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
 import { toCents, fromCents, convertCents } from "../utils/money.js";
 import { alertNewOrder, sendTelegram } from "../utils/telegram.js";
+import { sendToScout, scoutReady, scoutName } from "../utils/scout.js";
+import { emailConfig } from "../config/settings.js";
 import { emailOrderPlaced, emailRequestQuoted, emailRequestDeclined } from "../services/customerEmails.js";
 import { alert, badRequest, cleanAddress, isOwner, PAYMENT_METHODS } from "./orderController.js";
 
@@ -53,10 +55,55 @@ const loadRequest = async (req, res) => {
 const expired = (request) =>
  request.quote?.validUntil && new Date(request.quote.validUntil).getTime() < Date.now();
 
-const json = (request) => {
+// Millie's draft and the scout's call are for the shop's eyes only.
+const json = (request, user) => {
  const out = request.toJSON();
  out.expired = request.status === "quoted" && Boolean(expired(request));
+ if (!user?.isAdmin) {
+  delete out.draft;
+  delete out.scout;
+ }
  return out;
+};
+
+const money = (amount, currency) => `${currency} ${Number(amount).toFixed(2)}`;
+
+// Where Millie sends her draft back to.
+const draftUrl = (settings, id) => {
+ const base = emailConfig().publicUrl || settings.allowedOrigins[0] || "";
+ return `${base}/api/scout/requests/${id}/draft`;
+};
+
+/**
+ * Tell Millie about a request straight away, and note whether she took the
+ * call. She gets the link and what the shop needs to price it, never the
+ * buyer's name or contact details.
+ */
+const askScout = async (request, settings) => {
+ if (!scoutReady()) return request;
+ const delivered = await sendToScout({
+  event: "request.created",
+  request: {
+   id: String(request._id),
+   url: request.url,
+   details: request.details,
+   qty: request.qty,
+   createdAt: request.createdAt,
+  },
+  shop: {
+   name: settings.storeName,
+   currency: settings.displayCurrency,
+   pricing: settings.requestPricing,
+  },
+  replyTo: draftUrl(settings, request._id),
+ });
+ return (
+  (await ProductRequest.findByIdAndUpdate(
+   request._id,
+   { $set: { scout: { sentAt: new Date(), delivered } } },
+   { returnDocument: "after" }
+  ).populate("user", "name email")) ?? request
+ );
 };
 
 // A short line name: the site, then what the buyer asked for.
@@ -71,7 +118,7 @@ const lineName = (request) => {
 // @route POST /api/requests
 // @access Private
 export const createRequest = asyncHandler(async (req, res) => {
- await requireEnabled(res);
+ const settings = await requireEnabled(res);
  const url = cleanUrl(res, req.body?.url);
  const details = typeof req.body?.details === "string" ? req.body.details.trim() : "";
  if (details.length > 1000) badRequest(res, "Keep the details under 1000 characters");
@@ -85,12 +132,14 @@ export const createRequest = asyncHandler(async (req, res) => {
  }
 
  const request = await ProductRequest.create({ user: req.user._id, url, details, qty });
+ // Millie starts on it now, not in a nightly batch.
+ askScout(request, settings).catch((error) => console.error(`Scout call failed: ${error.message}`));
  sendTelegram(
   `🔎 New product request from ${req.user.name}\n${qty} × ${url}` +
    (details ? `\n${details}` : "") +
    `\nRequest ${request._id}`
  ).catch(() => {});
- res.status(201).json(json(request));
+ res.status(201).json(json(request, req.user));
 });
 
 // @desc The caller's requests, newest first
@@ -98,7 +147,7 @@ export const createRequest = asyncHandler(async (req, res) => {
 // @access Private
 export const getMyRequests = asyncHandler(async (req, res) => {
  const requests = await ProductRequest.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(100);
- res.json(requests.map(json));
+ res.json(requests.map((r) => json(r, req.user)));
 });
 
 // @desc All requests, newest first (?status=requested to filter)
@@ -113,7 +162,7 @@ export const getRequests = asyncHandler(async (req, res) => {
   .populate("user", "name email")
   .sort({ createdAt: -1 })
   .limit(500);
- res.json(requests.map(json));
+ res.json(requests.map((r) => json(r, req.user)));
 });
 
 // @desc How many requests wait for a price, for the admin's badge
@@ -127,7 +176,7 @@ export const getRequestCount = asyncHandler(async (req, res) => {
 // @route GET /api/requests/:id
 // @access Private (owner or admin)
 export const getRequestById = asyncHandler(async (req, res) => {
- res.json(json(await loadRequest(req, res)));
+ res.json(json(await loadRequest(req, res), req.user));
 });
 
 // @desc Give (or change) the all-in price
@@ -172,7 +221,7 @@ export const quoteRequest = asyncHandler(async (req, res) => {
  ).populate("user", "name email");
  if (!updated) badRequest(res, "This request changed meanwhile; reload it");
  emailRequestQuoted(updated._id);
- res.json(json(updated));
+ res.json(json(updated, req.user));
 });
 
 // @desc Say no to a request, with a reason the buyer sees
@@ -189,7 +238,121 @@ export const declineRequest = asyncHandler(async (req, res) => {
  ).populate("user", "name email");
  if (!updated) badRequest(res, `This request is ${request.status}`);
  emailRequestDeclined(updated._id);
- res.json(json(updated));
+ res.json(json(updated, req.user));
+});
+
+// @desc Send a request to Millie again (if the first call failed, or to re-check)
+// @route POST /api/requests/:id/scout
+// @access Private/Admin
+export const rescoutRequest = asyncHandler(async (req, res) => {
+ const settings = await getStoreSettings();
+ if (!scoutReady()) badRequest(res, `${scoutName()} is not set up on this shop`);
+ const request = await loadRequest(req, res);
+ if (request.status !== "requested") badRequest(res, `This request is ${request.status}`);
+ const updated = await askScout(request, settings);
+ if (!updated.scout?.delivered) {
+  res.status(502);
+  throw new Error(`${scoutName()} didn't answer. Check that she is running, then try again.`);
+ }
+ res.json(json(updated, req.user));
+});
+
+const clean = (res, value, name, max) => {
+ if (value === undefined || value === null) return "";
+ if (typeof value !== "string") badRequest(res, `${name} must be text`);
+ const v = value.trim();
+ if (v.length > max) badRequest(res, `${name} must be at most ${max} characters`);
+ return v;
+};
+
+/**
+ * Millie's draft: the price per item she found abroad (in USD or the shop's
+ * currency) and the weight per item. The shop's rules turn it into a price:
+ * item converted, plus markup, rounded up to a whole unit; delivery is
+ * weight × qty × rate per kg, at least the minimum fee.
+ */
+export const priceDraft = ({ price, currency, weightKg }, qty, settings) => {
+ const { perKg, minFee, markupPercent, usdRate } = settings.requestPricing;
+ const shop = settings.displayCurrency;
+ let rate;
+ if (currency === shop) rate = 1;
+ else if (currency === "USD" && usdRate) rate = usdRate;
+ else return { error: currency === "USD" ? `Set the USD rate in Settings first` : `Send the price in USD or ${shop}` };
+ const roundUp = (cents) => Math.ceil(Math.round(cents) / 100) * 100;
+ const itemCents = roundUp(toCents(price) * rate * (1 + markupPercent / 100));
+ const byWeight = weightKg ? toCents(weightKg * qty * perKg) : 0;
+ const shippingCents = roundUp(Math.max(toCents(minFee), byWeight));
+ return {
+  currency: shop,
+  itemPrice: fromCents(itemCents),
+  shipping: fromCents(shippingCents),
+  total: fromCents(itemCents * qty + shippingCents),
+ };
+};
+
+// @desc Millie's draft price for a request (the shop still reviews and sends it)
+// @route PUT /api/scout/requests/:id/draft
+// @access Scout key
+export const saveDraft = asyncHandler(async (req, res) => {
+ const settings = await getStoreSettings();
+ const request = await ProductRequest.findById(req.params.id);
+ if (!request) notFound(res);
+ if (request.status !== "requested") {
+  res.status(409);
+  throw new Error(`This request is ${request.status}; the shop has already dealt with it`);
+ }
+ const body = req.body ?? {};
+ const title = clean(res, body.title, "Title", 200);
+ const note = clean(res, body.note, "Note", 1000);
+ let draft;
+ if (body.unavailable === true) {
+  if (!note) badRequest(res, "Say why it can't be priced in the note");
+  draft = { unavailable: true, title, note, draftedAt: new Date() };
+ } else {
+  const price = Number(body.price);
+  if (!Number.isFinite(price) || price <= 0 || price > 1e7) badRequest(res, "price must be a number above 0");
+  const currency = typeof body.currency === "string" ? body.currency.trim().toUpperCase() : "";
+  if (!/^[A-Z]{3}$/.test(currency)) badRequest(res, "currency must be a 3-letter code, e.g. USD");
+  let weightKg = null;
+  if (body.weightKg !== undefined && body.weightKg !== null && body.weightKg !== "") {
+   weightKg = Number(body.weightKg);
+   if (!Number.isFinite(weightKg) || weightKg < 0 || weightKg > 1000) badRequest(res, "weightKg must be 0 to 1000");
+  }
+  const priced = priceDraft({ price, currency, weightKg }, request.qty, settings);
+  if (priced.error) badRequest(res, priced.error);
+  draft = {
+   ...priced,
+   sourcePrice: price,
+   sourceCurrency: currency,
+   weightKg,
+   title,
+   note,
+   unavailable: false,
+   draftedAt: new Date(),
+  };
+ }
+ const updated = await ProductRequest.findOneAndUpdate(
+  { _id: request._id, status: "requested" },
+  { $set: { draft } },
+  { returnDocument: "after" }
+ );
+ if (!updated) {
+  res.status(409);
+  throw new Error("The shop dealt with this request meanwhile");
+ }
+ const who = scoutName();
+ const head = `${request.qty} × ${request.url}` + (title ? `\n${title}` : "");
+ sendTelegram(
+  draft.unavailable
+   ? `🤖 ${who} couldn't price a request\n${head}\n${note}\nRequest ${request._id}`
+   : `🤖 ${who} priced a request\n${head}\n` +
+     `Found: ${money(draft.sourcePrice, draft.sourceCurrency)} per item` +
+     (draft.weightKg != null ? `, ${draft.weightKg} kg` : ", no weight") +
+     `\nDraft: ${money(draft.itemPrice, draft.currency)} per item + ${money(draft.shipping, draft.currency)} delivery = ${money(draft.total, draft.currency)}` +
+     (note ? `\n${note}` : "") +
+     `\nCheck it and press Send price in Admin > Requests. Request ${request._id}`
+ ).catch(() => {});
+ res.json({ id: String(updated._id), status: updated.status, draft: updated.draft });
 });
 
 // @desc The buyer no longer wants it
@@ -204,7 +367,7 @@ export const cancelRequest = asyncHandler(async (req, res) => {
   { returnDocument: "after" }
  );
  if (!updated) badRequest(res, `This request is ${request.status}`);
- res.json(json(updated));
+ res.json(json(updated, req.user));
 });
 
 // @desc Accept the quote: creates an order at exactly the quoted price

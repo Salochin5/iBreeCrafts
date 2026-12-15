@@ -9,6 +9,7 @@ import {
  declineRequest,
  cancelRequest,
  orderRequest,
+ rescoutRequest,
 } from "../controllers/requestController.js";
 import { protect, admin } from "../middleware/authMiddleware.js";
 
@@ -20,6 +21,7 @@ router.get("/count", protect, admin, getRequestCount);
 router.get("/:id", protect, getRequestById);
 router.put("/:id/quote", protect, admin, quoteRequest);
 router.put("/:id/decline", protect, admin, declineRequest);
+router.post("/:id/scout", protect, admin, rescoutRequest);
 router.put("/:id/cancel", protect, cancelRequest);
 router.post("/:id/order", protect, orderRequest);
 

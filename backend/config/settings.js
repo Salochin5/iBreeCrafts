@@ -77,6 +77,16 @@ export const mpesaConfig = () => {
  };
 };
 
+// Millie, the scout agent: the store tells her about each new request at
+// SCOUT_WEBHOOK_URL (signed with SCOUT_WEBHOOK_SECRET), and she sends back a
+// draft price with SCOUT_API_KEY. Off until all three are set.
+export const scoutConfig = () => ({
+ name: process.env.SCOUT_NAME || "Millie",
+ webhookUrl: process.env.SCOUT_WEBHOOK_URL || "",
+ secret: process.env.SCOUT_WEBHOOK_SECRET || "",
+ apiKey: process.env.SCOUT_API_KEY || "",
+});
+
 export const uploadDir = () => process.env.UPLOAD_DIR || "uploads";
 
 // Digital products live here. Never served statically.
@@ -193,6 +203,15 @@ export const envStoreSettings = () => {
    mpesa: boolFromEnv("PAYMENT_MPESA", false),
   },
   productRequests: boolFromEnv("PRODUCT_REQUESTS", true),
+  // How a request's draft price is worked out (admin only, never public):
+  // item price abroad, converted, plus markup; delivery by weight.
+  requestPricing: {
+   perKg: numberFromEnv("REQUEST_PER_KG", 0),
+   minFee: numberFromEnv("REQUEST_MIN_FEE", 0),
+   markupPercent: numberFromEnv("REQUEST_MARKUP_PERCENT", 0),
+   // Display-currency units per 1 USD (e.g. 129.5 KES), for prices in dollars.
+   usdRate: numberFromEnv("REQUEST_USD_RATE", displayCurrency === "USD" ? 1 : null),
+  },
   manualPaymentInstructions: env(
    "MANUAL_PAYMENT_INSTRUCTIONS",
    "Message us on WhatsApp with your order number and we will send you our bank details. Your order is confirmed once the payment arrives."
@@ -382,6 +401,15 @@ export const validateStoreSettings = (s) => {
   allowedOrigins,
   paymentMethods,
   productRequests: s.productRequests !== false,
+  requestPricing: {
+   perKg: number(s.requestPricing?.perKg ?? 0, "Delivery per kg", { max: 1e7 }),
+   minFee: number(s.requestPricing?.minFee ?? 0, "Minimum delivery fee", { max: 1e7 }),
+   markupPercent: number(s.requestPricing?.markupPercent ?? 0, "Markup", { max: 500 }),
+   usdRate:
+    s.requestPricing?.usdRate === undefined || s.requestPricing?.usdRate === null || s.requestPricing?.usdRate === ""
+     ? null
+     : number(s.requestPricing.usdRate, `${displayCurrency} per 1 USD`, { min: 0.000001, max: 1e6 }),
+  },
   manualPaymentInstructions: text(s.manualPaymentInstructions, "Manual payment instructions", 2000),
   serviceFollowUp: text(s.serviceFollowUp, "Service follow-up note", 1000),
  };
