@@ -28,8 +28,13 @@ import {
 // A prompt stays open on the phone for about a minute. Until it has ended
 // (or this long has passed) no second prompt is sent for the same order.
 export const PROMPT_WAIT_MS = 90 * 1000;
-// Ask Safaricom about a prompt at most this often.
-const QUERY_EVERY_MS = 5 * 1000;
+// Ask Safaricom about a prompt at most this often. Daraja turns away
+// queries that come too fast (HTTP 429), so stay well apart.
+export const QUERY_EVERY_MS = 20 * 1000;
+// After a refused or failed query, wait this long before asking again,
+// or as long as Safaricom's Retry-After says (up to five minutes).
+export const QUERY_AFTER_ERROR_MS = 60 * 1000;
+const MAX_QUERY_WAIT_MS = 5 * 60 * 1000;
 const MAX_PROMPTS_PER_ORDER = 10;
 
 const latest = (order) => order.mpesaRequests?.at(-1) ?? null;
@@ -139,6 +144,13 @@ const confirmPaid = async (order, request, { receipt, phone }) => {
  return updated;
 };
 
+// How long to leave Safaricom alone after a query went wrong.
+const waitAfterError = (error) => {
+ const seconds = Number(error.response?.headers?.["retry-after"]);
+ const asked = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : QUERY_AFTER_ERROR_MS;
+ return Math.min(Math.max(asked, QUERY_EVERY_MS), MAX_QUERY_WAIT_MS);
+};
+
 // Ask Safaricom how the newest prompt ended and act on it.
 const checkWithSafaricom = async (order) => {
  const r = latest(order);
@@ -162,7 +174,12 @@ const checkWithSafaricom = async (order) => {
  try {
   result = await stkQuery(r.checkoutRequestId);
  } catch (error) {
-  console.error(`M-Pesa query failed: ${error.message}`);
+  const wait = waitAfterError(error);
+  console.error(`M-Pesa query failed: ${error.message}. Next check in ${Math.round(wait / 1000)}s.`);
+  // A check counts as made QUERY_EVERY_MS before the next one is due.
+  await setRequest(order, r.checkoutRequestId, {
+   checkedAt: new Date(Date.now() + wait - QUERY_EVERY_MS),
+  });
   return Order.findById(order._id);
  }
  if (result.state === "paid") return confirmPaid(order, r, {});
