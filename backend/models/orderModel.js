@@ -111,6 +111,10 @@ const orderSchema = new mongoose.Schema(
   expectedBy: { type: Date },
   // Set while a capture is running, so two captures cannot run at once.
   captureStartedAt: { type: Date },
+  // "WhatsApp or bank transfer": when the buyer said they had paid, and what
+  // they added (e.g. the transfer reference). The shop still marks it paid.
+  paymentReportedAt: { type: Date },
+  paymentReportNote: { type: String },
   paymentResult: {
    // PayPal order ID; unique across orders so one payment can't pay twice.
    id: { type: String },

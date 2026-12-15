@@ -8,9 +8,7 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import { savePaymentMethod } from "../slices/cartSlice";
 import useStore from "../hooks/useStore";
-import { PAYMENT_LABELS } from "../utils/format";
-
-const METHOD_KEYS = { "M-Pesa": "mpesa", PayPal: "paypal", Manual: "manual" };
+import { PAYMENT_LABELS, METHOD_KEYS } from "../utils/format";
 
 const PaymentScreen = () => {
  const cart = useSelector((state) => state.cart);

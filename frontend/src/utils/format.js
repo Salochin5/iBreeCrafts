@@ -10,6 +10,9 @@ export const PAYMENT_LABELS = {
  "M-Pesa": "M-Pesa",
 };
 
+// Store setting key for each payment method name an order carries.
+export const METHOD_KEYS = { "M-Pesa": "mpesa", PayPal: "paypal", Manual: "manual" };
+
 export const paymentLabel = (method) => PAYMENT_LABELS[method] ?? method;
 
 export const errorMessage = (error) =>

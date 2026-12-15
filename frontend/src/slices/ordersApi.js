@@ -67,6 +67,24 @@ export const ordersApi = apiSlice.injectEndpoints({
   checkMpesa: builder.mutation({
    query: (orderId) => ({ url: `/api/orders/${orderId}/mpesa/check`, method: "POST" }),
   }),
+  // Buyer: pay an unpaid order another way.
+  changePaymentMethod: builder.mutation({
+   query: ({ orderId, paymentMethod }) => ({
+    url: `/api/orders/${orderId}/payment-method`,
+    method: "PUT",
+    body: { paymentMethod },
+   }),
+   invalidatesTags: (result, error, { orderId }) => orderTags(orderId),
+  }),
+  // Buyer: "I've sent the payment" on a WhatsApp or bank transfer order.
+  reportPaymentSent: builder.mutation({
+   query: ({ orderId, note }) => ({
+    url: `/api/orders/${orderId}/payment-sent`,
+    method: "POST",
+    body: { note },
+   }),
+   invalidatesTags: (result, error, { orderId }) => orderTags(orderId),
+  }),
   // Admin: a "WhatsApp or bank transfer" order has been paid.
   markOrderPaid: builder.mutation({
    query: ({ orderId, note }) => ({
@@ -108,6 +126,8 @@ export const {
  useCreatePayPalOrderMutation,
  useCapturePayPalOrderMutation,
  useMarkOrderPaidMutation,
+ useChangePaymentMethodMutation,
+ useReportPaymentSentMutation,
  useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
  useUpdateOrderStatusMutation,

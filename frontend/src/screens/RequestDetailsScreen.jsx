@@ -17,9 +17,9 @@ import {
  useRescoutRequestMutation,
 } from "../slices/requestsApi";
 import { useGetAdminSettingsQuery } from "../slices/settingsApi";
-import { errorMessage, formatPrice, PAYMENT_LABELS, siteOf } from "../utils/format";
+import { errorMessage, formatPrice, METHOD_KEYS, PAYMENT_LABELS, siteOf } from "../utils/format";
 
-const METHOD_KEYS = { "M-Pesa": "mpesa", PayPal: "paypal", Manual: "manual" };
+
 const OPEN = ["requested", "quoted"];
 
 const Field = ({ id, label, value, onChange, ...rest }) => (

@@ -38,6 +38,7 @@ const { default: Product } = await import("../models/productModel.js");
 const { default: Order } = await import("../models/orderModel.js");
 const { default: DownloadLog } = await import("../models/downloadLogModel.js");
 const { signDownloadToken } = await import("../utils/downloadToken.js");
+const { clearStoreSettingsCache } = await import("../services/storeSettings.js");
 
 // Every request that changes something must carry an allowed Origin. A fresh
 // agent per call, so no cookie carries over between requests.
@@ -833,6 +834,21 @@ describe("store settings", () => {
   assert.equal(res.body.allowedOrigins, undefined);
  });
 
+ test("PayPal is offered only once its keys are set, and the admin sees whether they are", async () => {
+  const keep = process.env.PAYPAL_CLIENT_SECRET;
+  try {
+   delete process.env.PAYPAL_CLIENT_SECRET;
+   clearStoreSettingsCache();
+   assert.equal((await request(app).get("/api/settings")).body.paymentMethods.paypal, false);
+   assert.equal((await api().get("/api/settings/admin").set(auth(adminToken))).body.paypalConfigured, false);
+  } finally {
+   process.env.PAYPAL_CLIENT_SECRET = keep;
+   clearStoreSettingsCache();
+  }
+  assert.equal((await request(app).get("/api/settings")).body.paymentMethods.paypal, true);
+  assert.equal((await api().get("/api/settings/admin").set(auth(adminToken))).body.paypalConfigured, true);
+ });
+
  test("only admins can read or change them, and bad values are refused", async () => {
   assert.equal((await api().get("/api/settings/admin").set(auth(aliceToken))).status, 403);
   assert.equal((await api().put("/api/settings/admin").set(auth(aliceToken)).send({ storeName: "X" })).status, 403);
@@ -1052,6 +1068,57 @@ describe("product types and manual payment", () => {
   await Product.updateOne({ _id: lamp._id }, { countInStock: 2 });
   assert.equal((await markPaid(o.body._id, adminToken)).status, 200);
   assert.equal((await Product.findById(lamp._id)).countInStock, 0);
+ });
+
+ test("the buyer can say they've sent a transfer: the shop is told, nothing is marked paid", async () => {
+  const { body: o } = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }]);
+  const sent = (token, body = { note: "M-Pesa to till, ref QX12" }) =>
+   api().post(`/api/orders/${o._id}/payment-sent`).set(auth(token)).send(body);
+  assert.equal((await sent(bobToken)).status, 403);
+  assert.equal((await sent(aliceToken, { note: "x".repeat(301) })).status, 400);
+  const before = telegram.length;
+  const ok = await sent(aliceToken);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.isPaid, false);
+  assert.ok(ok.body.paymentReportedAt);
+  assert.equal(ok.body.paymentReportNote, "M-Pesa to till, ref QX12");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(telegram.at(-1).text, /says they've paid[\s\S]*ref QX12/);
+  // A second press within minutes doesn't ping the shop again.
+  assert.equal((await sent(aliceToken)).status, 200);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(telegram.length, before + 1);
+  // Only for transfer orders.
+  const pp = await placeOrder(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
+  assert.equal((await api().post(`/api/orders/${pp.body._id}/payment-sent`).set(auth(aliceToken)).send({})).status, 400);
+ });
+
+ test("the buyer can switch an unpaid order to another payment method", async () => {
+  const pp = await placeOrder(aliceToken, [{ product: mug._id.toString(), qty: 1 }]);
+  const change = (id, paymentMethod, token = aliceToken) =>
+   api().put(`/api/orders/${id}/payment-method`).set(auth(token)).send({ paymentMethod });
+  assert.equal((await change(pp.body._id, "Manual", bobToken)).status, 403);
+  assert.equal((await change(pp.body._id, "Cash")).status, 400);
+  assert.equal((await change(pp.body._id, "M-Pesa")).status, 400, "M-Pesa is off in this shop");
+
+  const manual = await change(pp.body._id, "Manual");
+  assert.equal(manual.status, 200, JSON.stringify(manual.body));
+  assert.equal(manual.body.paymentMethod, "Manual");
+  assert.equal(manual.body.totalPrice, pp.body.totalPrice, "the price never changes");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(telegram.at(-1).text, /changed from PayPal/);
+  // Now it can be marked paid by hand, and PayPal refuses it.
+  assert.equal((await api().post(`/api/orders/${pp.body._id}/paypal`).set(auth(aliceToken))).status, 400);
+
+  const back = await change(pp.body._id, "PayPal");
+  assert.equal(back.status, 200);
+  assert.equal(back.body.paymentMethod, "PayPal");
+  assert.equal(back.body.chargeTotal, pp.body.chargeTotal);
+
+  // Not once it's paid.
+  const { body: m } = await order(aliceToken, [{ product: logo._id.toString(), qty: 1 }]);
+  await markPaid(m._id, adminToken);
+  assert.equal((await change(m._id, "PayPal")).status, 400);
  });
 
  test("digital files: no link before payment, for another user, or after expiry; downloads logged", async () => {

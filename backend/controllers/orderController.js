@@ -8,7 +8,8 @@ import DownloadLog from "../models/downloadLogModel.js";
 import { privateUploadDir } from "../config/settings.js";
 import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
 import { toCents, fromCents, convertCents, orderCharge } from "../utils/money.js";
-import { alertNewOrder, alertPaidOrder } from "../utils/telegram.js";
+import { alertNewOrder, alertPaidOrder, alertPaymentReported, alertPaymentMethodChanged } from "../utils/telegram.js";
+import { PROMPT_WAIT_MS } from "./mpesaController.js";
 import { emailOrderPlaced, emailOrderPaid, emailOrderStatus } from "../services/customerEmails.js";
 import { signDownloadToken, verifyDownloadToken } from "../utils/downloadToken.js";
 import {
@@ -745,8 +746,72 @@ const getOrders = asyncHandler(async (req, res) => {
  res.json(orders);
 });
 
+// @desc Pay another way: the buyer switches an unpaid order's payment method
+// @route PUT /api/orders/:id/payment-method
+// @access Private (owner)
+const changePaymentMethod = asyncHandler(async (req, res) => {
+ const order = await loadOrderToPay(req, res);
+ const settings = await getStoreSettings();
+ const paymentMethod = req.body?.paymentMethod;
+ const methodKey = PAYMENT_METHODS[paymentMethod];
+ if (!methodKey || !publicStoreSettings(settings).paymentMethods[methodKey]) {
+  badRequest(res, "Choose an available payment method");
+ }
+ if (paymentMethod === order.paymentMethod) return res.json(order);
+ const capturing = order.captureStartedAt && Date.now() - order.captureStartedAt.getTime() < CAPTURE_LOCK_MS;
+ if (capturing) badRequest(res, "Your PayPal payment is going through; wait a moment before changing it");
+ const prompting = (order.mpesaRequests ?? []).some(
+  (r) => r.state === "pending" && Date.now() - new Date(r.requestedAt).getTime() < PROMPT_WAIT_MS
+ );
+ if (prompting) badRequest(res, "An M-Pesa prompt is still open on your phone; finish or cancel it first");
+
+ const from = order.paymentMethod;
+ const rate = settings.exchangeRate;
+ const updated = await Order.findOneAndUpdate(
+  { _id: order._id, isPaid: false },
+  {
+   $set: {
+    paymentMethod,
+    chargeCurrency: settings.chargeCurrency,
+    exchangeRate: rate,
+    chargeTotal: rate ? fromCents(convertCents(toCents(order.totalPrice), rate)) : null,
+   },
+   $unset: { paypalOrderId: 1 },
+  },
+  { returnDocument: "after" }
+ ).populate("user", "name email");
+ if (!updated) badRequest(res, "Order is already paid");
+ alert((o) => alertPaymentMethodChanged(o, from), updated);
+ res.json(updated);
+});
+
+// @desc "I've sent the payment": the buyer tells the shop to check its account
+// @route POST /api/orders/:id/payment-sent
+// @access Private (owner)
+const reportManualPayment = asyncHandler(async (req, res) => {
+ const order = await loadOrderToPay(req, res);
+ if (order.paymentMethod !== "Manual") {
+  badRequest(res, "Only WhatsApp or bank transfer payments are reported this way");
+ }
+ const note = req.body?.note ?? "";
+ if (typeof note !== "string" || note.length > 300) badRequest(res, "Keep the note under 300 characters");
+ if (order.paymentReportedAt && Date.now() - order.paymentReportedAt.getTime() < 10 * 60 * 1000) {
+  return res.json(order);
+ }
+ const updated = await Order.findOneAndUpdate(
+  { _id: order._id, isPaid: false },
+  { $set: { paymentReportedAt: new Date(), paymentReportNote: note.trim() || undefined } },
+  { returnDocument: "after" }
+ ).populate("user", "name email");
+ if (!updated) badRequest(res, "Order is already paid");
+ alert(alertPaymentReported, updated);
+ res.json(updated);
+});
+
 export {
  quoteOrder,
+ changePaymentMethod,
+ reportManualPayment,
  addOrderItems,
  getOrderById,
  createPayPalOrderForOrder,

@@ -7,6 +7,8 @@ import {
  createPayPalOrderForOrder,
  capturePayPalOrderForOrder,
  markOrderPaid,
+ changePaymentMethod,
+ reportManualPayment,
  updateOrderStatus,
  retiredPayRoute,
  createDownloadLink,
@@ -26,6 +28,8 @@ router.post("/:id/paypal/capture", protect, capturePayPalOrderForOrder);
 router.post("/:id/mpesa", protect, startMpesaPayment);
 router.post("/:id/mpesa/check", protect, checkMpesaPayment);
 router.post("/:id/mark-paid", protect, admin, markOrderPaid);
+router.put("/:id/payment-method", protect, changePaymentMethod);
+router.post("/:id/payment-sent", protect, reportManualPayment);
 router.put("/:id/status", protect, admin, updateOrderStatus);
 router.post("/:id/items/:itemId/download", protect, createDownloadLink);
 router.put("/:id/pay", retiredPayRoute);

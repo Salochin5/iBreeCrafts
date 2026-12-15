@@ -10,6 +10,28 @@ import { useGetSessionQuery } from "../slices/usersApi";
 import { useCreateRequestMutation, useGetMyRequestsQuery } from "../slices/requestsApi";
 import { errorMessage, formatPrice, siteOf } from "../utils/format";
 
+// The one thing to do next with a request, as a button.
+const RequestAction = ({ request }) => {
+ const to = `/request/${request._id}`;
+ if (request.status === "quoted" && !request.expired)
+  return (
+   <Link to={to} className='btn btn-primary btn-sm text-nowrap'>
+    View and pay
+   </Link>
+  );
+ if (request.status === "accepted" && request.order)
+  return (
+   <Link to={`/order/${request.order._id ?? request.order}`} className='btn btn-outline-secondary btn-sm text-nowrap'>
+    View order
+   </Link>
+  );
+ return (
+  <Link to={to} className='btn btn-outline-secondary btn-sm'>
+   View
+  </Link>
+ );
+};
+
 const RequestScreen = () => {
  const navigate = useNavigate();
  const { storeName, productRequests, isLoading: storeLoading } = useStore();
@@ -115,6 +137,7 @@ const RequestScreen = () => {
          <th>QTY</th>
          <th>PRICE</th>
          <th>STATUS</th>
+         <th></th>
         </tr>
        </thead>
        <tbody>
@@ -128,6 +151,9 @@ const RequestScreen = () => {
           <td>{r.quote?.total != null ? formatPrice(r.quote.total, r.quote.currency) : ""}</td>
           <td>
            <RequestStatus request={r} />
+          </td>
+          <td className='text-end'>
+           <RequestAction request={r} />
           </td>
          </tr>
         ))}
