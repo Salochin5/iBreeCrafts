@@ -42,6 +42,7 @@ const { default: Product } = await import("../models/productModel.js");
 const { default: Order } = await import("../models/orderModel.js");
 const { clearStoreSettingsCache } = await import("../services/storeSettings.js");
 const { normalizeKenyanPhone, darajaTimestamp, mpesaAmount } = await import("../utils/mpesa.js");
+const { QUERY_EVERY_MS, QUERY_AFTER_ERROR_MS } = await import("../controllers/mpesaController.js");
 
 const api = () => request.agent(app).set("Origin", ORIGIN);
 const auth = (token) => ({ Cookie: `jwt=${token}` });
@@ -52,6 +53,7 @@ const daraja = {
  results: new Map(), // CheckoutRequestID -> { ResultCode, ResultDesc } once ended
  queries: 0,
  refuseNextPush: false,
+ tooManyQueries: null, // when set, the next query gets HTTP 429 with this Retry-After (or none)
 };
 const telegram = [];
 const readJson = (req) =>
@@ -92,6 +94,12 @@ const fake = http.createServer(async (req, res) => {
  }
  if (req.url === "/mpesa/stkpushquery/v1/query") {
   daraja.queries++;
+  if (daraja.tooManyQueries) {
+   const { retryAfter } = daraja.tooManyQueries;
+   daraja.tooManyQueries = null;
+   if (retryAfter) res.setHeader("Retry-After", String(retryAfter));
+   return send(429, { errorMessage: "Too Many Requests" });
+  }
   const result = daraja.results.get(body.CheckoutRequestID);
   if (!result) {
    return send(500, { errorCode: "500.001.1001", errorMessage: "The transaction is being processed" });
@@ -340,6 +348,46 @@ describe("M-Pesa payment", () => {
   assert.equal(res.body.order.isPaid, true);
   // Put the phone case back for the tests below.
   await Product.updateOne({ _id: phoneCase._id }, { $inc: { countInStock: 1 } });
+ });
+
+ test("checks Safaricom at most every 20 seconds, and backs off after a refusal", async () => {
+  const placed = await order([{ product: phoneCase._id.toString(), qty: 1 }]);
+  await push(placed.body._id);
+  const id = placed.body._id;
+  const checkedAt = async () => (await Order.findById(id)).mpesaRequests.at(-1).checkedAt.getTime();
+  const checkedAgo = (ms) =>
+   Order.updateOne({ _id: id }, { $set: { "mpesaRequests.$[].checkedAt": new Date(Date.now() - ms) } });
+
+  await allowCheck(id);
+  let before = daraja.queries;
+  await check(id);
+  assert.equal(daraja.queries, before + 1);
+
+  // Six seconds later the buyer's page asks again: Safaricom is left alone.
+  await checkedAgo(6000);
+  before = daraja.queries;
+  let res = await check(id);
+  assert.equal(daraja.queries, before);
+  assert.equal(res.body.mpesa.state, "pending");
+
+  // Safaricom turns a query away: the prompt stays waiting and the next
+  // query waits a minute.
+  await checkedAgo(21000);
+  daraja.tooManyQueries = {};
+  res = await check(id);
+  assert.equal(res.body.mpesa.state, "pending");
+  let due = (await checkedAt()) + QUERY_EVERY_MS - Date.now();
+  assert.ok(due > QUERY_AFTER_ERROR_MS - 5000 && due <= QUERY_AFTER_ERROR_MS, `next query in ${due}ms`);
+  before = daraja.queries;
+  await check(id);
+  assert.equal(daraja.queries, before);
+
+  // With a Retry-After, it waits as long as Safaricom asks.
+  await allowCheck(id);
+  daraja.tooManyQueries = { retryAfter: 120 };
+  await check(id);
+  due = (await checkedAt()) + QUERY_EVERY_MS - Date.now();
+  assert.ok(due > 115000 && due <= 120000, `next query in ${due}ms`);
  });
 
  test("a cancelled prompt is shown as failed and a new one can be sent", async () => {
