@@ -350,3 +350,16 @@ Goal: a store people enjoy spending time in, on phones first.
 ## Tests
 - Backend: `backend/tests/catalog.test.js` (search fields, literal search, drafts hidden, categories list, category filter).
 - Playwright at 390 and 1280 px: tap a category tile, search by brand, search with no match through to the filled-in request form.
+
+# Sorting, filters, similar items and search suggestions
+
+## What changed
+- Product lists (front page, search, category) have a bar with **Sort by** (Featured, Newest, Price low to high, Price high to low, Top rated), a **price range** (in the shop's currency) and **In stock only**. Choices live in the address (`?sort=&min=&max=&stock=1`), stay on while paging, and "Clear filters" removes them. A filter with no match says so, with a link to clear it.
+- `GET /api/products` takes `sort`, `minPrice`, `maxPrice` and `inStock=1`. In stock counts physical products with stock, plus digital, service and external ones, which keep none. Unknown sorts and bad numbers are ignored.
+- Product page: **You may also like**, up to 4 products from the same category (best rated), filled from the shop's best rated. The breadcrumb links the product's category. `GET /api/products/:id/similar` (a draft's list is hidden from shoppers like the draft).
+- Search box: after two letters it lists up to 6 matching products with picture and price (names that start with the words first) and a "See all results" line. Arrow keys and Enter work; Escape closes it. `GET /api/products/suggest?q=`.
+- While a list reloads, the old results stay in view, dimmed.
+
+## Tests
+- Backend: `backend/tests/browsing.test.js` (sorts, price range, in stock, combined filters, similar items, suggestions).
+- Playwright at 390 and 1280 px: sort a category, apply a price range, in stock only, similar items on a product page, pick a suggestion with the keyboard, search with Enter.

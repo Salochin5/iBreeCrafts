@@ -1,10 +1,12 @@
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { Row, Col } from "react-bootstrap";
 import Product from "../components/Product";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Paginate from "../components/Paginate";
 import Meta from "../components/Meta";
+import ListTools from "../components/ListTools";
+import { readFilters, filtersQuery } from "../utils/listFilters";
 import useStore from "../hooks/useStore";
 import useMoney from "../hooks/useMoney";
 import {
@@ -220,11 +222,30 @@ const NoMatch = ({ keyword }) => {
 
 const HomeScreen = () => {
  const { keyword = "", category = "", pageNumber = 1 } = useParams();
+ const [params] = useSearchParams();
  const { productRequests } = useStore();
- const { data, isLoading, error } = useGetProductsQuery({ keyword, category, pageNumber });
+ const filters = readFilters(params);
+ const narrowed = Boolean(filters.minPrice || filters.maxPrice || filters.inStock);
+ const { data, isLoading, isFetching, error } = useGetProductsQuery({
+  keyword,
+  category,
+  pageNumber,
+  ...filters,
+ });
  const front = !keyword && !category && Number(pageNumber) === 1;
- const title = category ? category : keyword ? `Results for "${keyword}"` : "Latest Products";
+ const title = category
+  ? category
+  : keyword
+  ? `Results for "${keyword}"`
+  : filters.sort || narrowed
+  ? "All products"
+  : "Latest Products";
  const empty = data?.products.length === 0;
+ const basePath = category
+  ? `/category/${encodeURIComponent(category)}`
+  : keyword
+  ? `/search/${encodeURIComponent(keyword)}`
+  : "/";
 
  return (
   <>
@@ -243,27 +264,39 @@ const HomeScreen = () => {
      </Link>
     )}
     <h2 className='section-title'>{title}</h2>
+    <ListTools basePath={basePath} />
     {isLoading ? (
      <Loader />
     ) : error ? (
      <Message variant='danger'>{errorMessage(error)}</Message>
     ) : (
      <>
-      {empty && keyword && <NoMatch keyword={keyword} />}
-      {empty && !keyword && <Message>Nothing here yet.</Message>}
-      <Row className='g-3 g-md-4'>
+      {empty && narrowed && (
+       <Message>
+        Nothing matches these filters. <Link to={basePath}>Clear filters</Link>
+       </Message>
+      )}
+      {empty && !narrowed && keyword && <NoMatch keyword={keyword} />}
+      {empty && !narrowed && !keyword && <Message>Nothing here yet.</Message>}
+      <Row className={`g-3 g-md-4 product-grid${isFetching ? " is-fetching" : ""}`} aria-busy={isFetching}>
        {data.products.map((product) => (
         <Col key={product._id} xs={6} md={4} lg={3}>
          <Product product={product} />
         </Col>
        ))}
-       {productRequests && (front || (empty && !keyword)) && (
+       {productRequests && !narrowed && (front || (empty && !keyword)) && (
         <Col xs={6} md={4} lg={3}>
          <RequestTile />
         </Col>
        )}
       </Row>
-      <Paginate pages={data.pages} page={data.page} keyword={keyword} category={category} />
+      <Paginate
+       pages={data.pages}
+       page={data.page}
+       keyword={keyword}
+       category={category}
+       query={filtersQuery(params)}
+      />
      </>
     )}
    </section>

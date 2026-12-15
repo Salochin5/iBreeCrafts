@@ -5,12 +5,25 @@ const LIST = { type: "Product", id: "LIST" };
 export const productsApi = apiSlice.injectEndpoints({
  endpoints: (builder) => ({
   getProducts: builder.query({
-   query: ({ keyword = "", category = "", pageNumber = 1, drafts = false } = {}) => ({
+   query: ({
+    keyword = "",
+    category = "",
+    pageNumber = 1,
+    drafts = false,
+    sort = "",
+    minPrice = "",
+    maxPrice = "",
+    inStock = false,
+   } = {}) => ({
     url: "/api/products",
     params: {
      keyword,
      pageNumber,
      ...(category ? { category } : {}),
+     ...(sort ? { sort } : {}),
+     ...(minPrice !== "" ? { minPrice } : {}),
+     ...(maxPrice !== "" ? { maxPrice } : {}),
+     ...(inStock ? { inStock: 1 } : {}),
      ...(drafts ? { drafts: 1 } : {}),
     },
    }),
@@ -20,6 +33,16 @@ export const productsApi = apiSlice.injectEndpoints({
   getCategories: builder.query({
    query: () => "/api/products/categories",
    providesTags: [LIST],
+  }),
+  // Up to 4 products like this one, for "You may also like".
+  getSimilarProducts: builder.query({
+   query: (id) => `/api/products/${id}/similar`,
+   providesTags: [LIST],
+  }),
+  // A few products matching what the shopper is typing in the search box.
+  suggestProducts: builder.query({
+   query: (q) => ({ url: "/api/products/suggest", params: { q } }),
+   keepUnusedDataFor: 30,
   }),
   getTopProducts: builder.query({
    query: () => "/api/products/top",
@@ -79,6 +102,8 @@ export const {
  useGetProductsQuery,
  useGetTopProductsQuery,
  useGetCategoriesQuery,
+ useGetSimilarProductsQuery,
+ useSuggestProductsQuery,
  useGetProductDetailsQuery,
  useCreateProductMutation,
  useUpdateProductMutation,

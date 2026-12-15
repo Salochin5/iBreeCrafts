@@ -695,3 +695,68 @@ test("Categories and search: a tile opens its category, and a search with no mat
   await admin.post("/api/users/logout", { headers });
  }
 });
+
+test("Sorting, filters, similar items and suggestions while typing", async ({ page }) => {
+ const check = watch(page);
+ const prices = async () =>
+  (await page.locator(".product-card .price").allInnerTexts()).map((t) => Number(t.replace(/[^\d.]/g, "")));
+
+ // Sort a category by price, low to high, and the order follows.
+ await page.goto("/category/Electronics");
+ await page.getByLabel("Sort by").selectOption({ label: "Price: low to high" });
+ await expect(page).toHaveURL(/\/category\/Electronics\?sort=price-asc$/);
+ await expect(page.locator(".product-card").first()).toBeVisible();
+ await expect(page.locator(".product-grid")).toHaveAttribute("aria-busy", "false");
+ const sorted = await prices();
+ expect(sorted.length).toBeGreaterThan(1);
+ expect(sorted).toEqual([...sorted].sort((a, b) => a - b));
+
+ // A price range keeps only prices inside it, and the sort stays on.
+ const low = sorted[0];
+ const high = sorted[1];
+ await page.getByLabel(/Lowest price/).fill(String(low));
+ await page.getByLabel(/Highest price/).fill(String(high));
+ await page.getByRole("button", { name: "Apply" }).click();
+ await expect(page).toHaveURL(new RegExp(`sort=price-asc&min=${low}&max=${high}`));
+ await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+ const grid = page.locator(".product-grid");
+ await expect(grid).toHaveAttribute("aria-busy", "false");
+ await expect.poll(async () => (await prices()).every((p) => p >= low && p <= high)).toBe(true);
+
+ // In stock only hides sold-out goods.
+ await page.goto("/");
+ await page.getByLabel("In stock only").click();
+ await expect(page.getByLabel("In stock only")).toBeChecked();
+ await expect(page).toHaveURL(/\?stock=1$/);
+ await expect(page.locator(".product-card").first()).toBeVisible();
+ await expect(page.locator(".product-grid")).toHaveAttribute("aria-busy", "false");
+ await expect(page.getByText("Sold out")).toHaveCount(0);
+ await page.getByRole("button", { name: "Clear filters" }).click();
+ await expect(page).toHaveURL(/\/$/);
+
+ // A product page suggests similar items, never the product itself.
+ await page.locator(".product-card .card-title").first().click();
+ await expect(page).toHaveURL(/\/product\/[0-9a-f]{24}$/);
+ const here = page.url().split("/").pop();
+ const also = page.getByRole("region", { name: "You may also like" });
+ await expect(also.locator(".product-card").first()).toBeVisible();
+ expect(await also.locator(`a[href$="/product/${here}"]`).count()).toBe(0);
+
+ // Typing in the search box lists matching products; arrow down and Enter opens one.
+ const box = page.getByRole("combobox", { name: "Search Products" }).filter({ visible: true });
+ await box.fill("app");
+ const list = page.getByRole("listbox", { name: "Suggestions" });
+ await expect(list.getByRole("option").first()).toContainText(/apple|airpods|iphone/i);
+ await expect(list.getByRole("option").last()).toHaveText('See all results for "app"');
+ await box.press("ArrowDown");
+ await box.press("Enter");
+ await expect(page).toHaveURL(/\/product\/[0-9a-f]{24}$/);
+ await expect(list).toHaveCount(0);
+
+ // Enter with nothing picked still searches the words.
+ await box.fill("logitech");
+ await expect(list.getByRole("option").first()).toBeVisible();
+ await box.press("Enter");
+ await expect(page).toHaveURL(/\/search\/logitech$/);
+ check();
+});
