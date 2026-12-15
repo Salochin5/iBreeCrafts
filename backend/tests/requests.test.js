@@ -150,6 +150,23 @@ describe("Asking for a product", () => {
  });
 });
 
+describe("The shop's waiting list", () => {
+ test("counts requests waiting for a price, for admins only", async () => {
+  const count = async (token = adminToken) => api().get("/api/requests/count").set(auth(token));
+  assert.equal((await api().get("/api/requests/count")).status, 401);
+  assert.equal((await count(aliceToken)).status, 403);
+  const start = (await count()).body.waiting;
+  assert.equal(typeof start, "number");
+
+  const res = await ask({ url: "https://www.ebay.com/itm/123" }, bobToken);
+  assert.equal(res.status, 201);
+  assert.equal((await count()).body.waiting, start + 1);
+
+  assert.equal((await quote(res.body._id, { itemPrice: 1000, shipping: 200 })).status, 200);
+  assert.equal((await count()).body.waiting, start);
+ });
+});
+
 describe("Quoting and ordering", () => {
  test("the shop quotes an all-in price and the buyer turns it into an order at exactly that price", async () => {
   const { body: req } = await ask({ url: "https://www.amazon.com/dp/B0SHOE", details: "Size 42", qty: 2 });

@@ -7,6 +7,7 @@ import ThemeToggle from "./ThemeToggle";
 import BrandName from "./BrandName";
 import useStore from "../hooks/useStore";
 import useMyRequestsBadge from "../hooks/useMyRequestsBadge";
+import useWaitingRequests from "../hooks/useWaitingRequests";
 import { forgetLogin, useGetSessionQuery, useLogoutMutation } from "../slices/usersApi";
 
 const CartCount = () => {
@@ -19,7 +20,9 @@ const Header = () => {
  const navigate = useNavigate();
  const { data: userInfo } = useGetSessionQuery();
  const { storeName, logoUrl, productRequests } = useStore();
- const quotedCount = useMyRequestsBadge(Boolean(userInfo && productRequests));
+ const isAdmin = Boolean(userInfo?.isAdmin);
+ const quotedCount = useMyRequestsBadge(Boolean(userInfo && productRequests && !isAdmin));
+ const waitingCount = useWaitingRequests(Boolean(isAdmin && productRequests));
  const [logout] = useLogoutMutation();
 
  const logoutHandler = async () => {
@@ -52,7 +55,17 @@ const Header = () => {
       <SearchBox className='d-none d-lg-flex mx-lg-4' />
       <Nav className='align-items-lg-center ms-auto gap-lg-1'>
        <CurrencySwitcher />
-       {productRequests && (
+       {productRequests && isAdmin && (
+        <Nav.Link as={Link} to='/admin/requests' className='nav-accent'>
+         <i className='fas fa-inbox me-1'></i> Requests to price
+         {waitingCount > 0 && (
+          <span className='count ms-1' title='Requests waiting for a price'>
+           {waitingCount}
+          </span>
+         )}
+        </Nav.Link>
+       )}
+       {productRequests && !isAdmin && (
         <Nav.Link as={Link} to='/request' className='nav-accent'>
          <i className='fas fa-plus me-1'></i> Request a product
          {quotedCount > 0 && (

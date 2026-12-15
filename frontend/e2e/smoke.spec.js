@@ -479,6 +479,54 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
  }
 });
 
+test("A shopper's request reaches the admin's open page without a reload", async ({ browser }, testInfo) => {
+ test.skip(testInfo.project.name !== "1280", "one width is enough for two browsers");
+ const adminCtx = await browser.newContext();
+ const shopCtx = await browser.newContext();
+ const admin = await adminCtx.newPage();
+ const shopper = await shopCtx.newPage();
+ const headers = { Origin: ORIGIN };
+ await admin.request.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.request.get("/api/settings/admin")).json();
+ await admin.request.put("/api/settings/admin", { headers, data: { productRequests: true } });
+ try {
+  await admin.goto("/admin/requests");
+  await expect(admin.getByRole("heading", { name: "Requests" })).toBeVisible();
+  // The admin's own link replaces "Request a product".
+  const toPrice = admin.getByRole("link", { name: /Requests to price/ });
+  await expect(toPrice).toBeVisible();
+  await expect(admin.getByRole("banner").getByRole("link", { name: "Request a product" })).toHaveCount(0);
+  const rows = admin.getByRole("row", { name: /ebay\.com/ });
+  await expect(rows).toHaveCount(0);
+
+  // A shopper asks from their own browser.
+  await shopper.goto("/login?redirect=request");
+  await signIn(shopper, "john@example.com");
+  await shopper.getByLabel("Link to the product").fill("https://www.ebay.com/itm/E2ELIVE");
+  await shopper.getByRole("button", { name: "Ask for a price" }).click();
+  await expect(shopper).toHaveURL(/\/request\/[0-9a-f]{24}$/);
+
+  // Coming back to the page shows it, with no reload.
+  await admin.getByRole("button", { name: "Admin", exact: true }).click();
+  await admin.getByRole("link", { name: "Orders", exact: true }).click();
+  await admin.getByRole("button", { name: "Admin", exact: true }).click();
+  await admin.getByRole("link", { name: "Requests", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(toPrice).toContainText(/\d/);
+
+  // The admin's /request page points to the list instead of a form.
+  await admin.goto("/request");
+  await expect(admin.getByRole("button", { name: "Ask for a price" })).toHaveCount(0);
+  await admin.getByRole("main").getByRole("link", { name: "Requests to price" }).click();
+  await expect(admin).toHaveURL(/\/admin\/requests$/);
+ } finally {
+  const { mpesaConfigured, ...restore } = before; // eslint-disable-line no-unused-vars
+  await admin.request.put("/api/settings/admin", { headers, data: restore });
+  await adminCtx.close();
+  await shopCtx.close();
+ }
+});
+
 test("Delivery areas and tracking: buyer picks a town, admin moves the order along", async ({ page }, testInfo) => {
  const width = testInfo.project.name;
  // From the top, so the sticky header sits where a visitor sees it.

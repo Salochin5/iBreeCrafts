@@ -3,6 +3,7 @@ import {
  createRequest,
  getMyRequests,
  getRequests,
+ getRequestCount,
  getRequestById,
  quoteRequest,
  declineRequest,
@@ -15,6 +16,7 @@ const router = express.Router();
 
 router.route("/").post(protect, createRequest).get(protect, admin, getRequests);
 router.get("/mine", protect, getMyRequests);
+router.get("/count", protect, admin, getRequestCount);
 router.get("/:id", protect, getRequestById);
 router.put("/:id/quote", protect, admin, quoteRequest);
 router.put("/:id/decline", protect, admin, declineRequest);

@@ -363,3 +363,17 @@ Goal: a store people enjoy spending time in, on phones first.
 ## Tests
 - Backend: `backend/tests/browsing.test.js` (sorts, price range, in stock, combined filters, similar items, suggestions).
 - Playwright at 390 and 1280 px: sort a category, apply a price range, in stock only, similar items on a product page, pick a suggestion with the keyboard, search with Enter.
+
+# Shoppers' requests reach the admin
+
+## What was wrong
+A shopper's request was saved and the Telegram alert went out, but an admin who already had the shop open kept seeing the list from when it first loaded. Only the admin's own request refreshed it, so it looked as if only admin requests arrived.
+
+## What changed
+- **Admin > Requests** fetches the list fresh each time it opens, when the browser tab comes back into focus, and every 30 seconds while it's open.
+- Admins see **Requests to price** in the header, with the number waiting for a price, in place of "Request a product". The number is checked every minute, when the tab regains focus, and when the list opens. `GET /api/requests/count` (admins only) returns `{ waiting }`.
+- An admin who opens `/request` gets a note pointing to Requests to price instead of the form. The API still accepts a request from an admin.
+
+## Tests
+- Backend: `backend/tests/requests.test.js` (the count: admins only, goes up with a request, down once it's priced).
+- Playwright at 1280 px: an admin has the list open, a shopper asks from another browser, and the admin sees the request and the count without reloading.
