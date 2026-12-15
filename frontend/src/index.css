@@ -1306,6 +1306,8 @@ main .list-group-flush > .list-group-item {
 
 .add-btn {
  flex: none;
+ border: 0;
+ padding: 0;
  display: grid;
  place-items: center;
  width: 38px;
@@ -1315,6 +1317,17 @@ main .list-group-flush > .list-group-item {
  color: var(--on-brand);
  text-decoration: none;
  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.added-note {
+ margin-top: 0.4rem;
+ font-size: 0.85rem;
+ color: var(--muted);
+}
+
+.added-note a {
+ color: var(--accent);
+ font-weight: 600;
 }
 
 .add-btn:hover {
