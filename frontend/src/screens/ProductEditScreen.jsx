@@ -7,6 +7,7 @@ import FormContainer from "../components/FormContainer";
 import Meta from "../components/Meta";
 import {
  useGetProductDetailsQuery,
+ useGetCategoriesQuery,
  useUpdateProductMutation,
  useUploadProductImageMutation,
  useUploadDigitalFileMutation,
@@ -14,10 +15,11 @@ import {
 import useStore from "../hooks/useStore";
 import { errorMessage } from "../utils/format";
 
-const TextField = ({ id, label, value, onChange, type = "text", placeholder }) => (
+const TextField = ({ id, label, value, onChange, type = "text", placeholder, list }) => (
  <Form.Group controlId={id}>
   <Form.Label>{label}</Form.Label>
   <Form.Control
+   list={list}
    type={type}
    placeholder={placeholder ?? `Enter ${label}`}
    value={value}
@@ -33,6 +35,8 @@ const ProductForm = ({ product }) => {
  const [image, setImage] = useState(product.image);
  const [brand, setBrand] = useState(product.brand);
  const [category, setCategory] = useState(product.category);
+ // The shop's categories, offered as choices so "Phones" doesn't become "phone".
+ const { data: categories } = useGetCategoriesQuery();
  const [countInStock, setCountInStock] = useState(product.countInStock);
  const [description, setDescription] = useState(product.description);
  const [type, setType] = useState(product.type ?? "physical");
@@ -199,7 +203,19 @@ const ProductForm = ({ product }) => {
      placeholder='Enter countInStock'
     />
     )}
-    <TextField id='category' label='Category' value={category} onChange={setCategory} />
+    <TextField
+     id='category'
+     label='Category'
+     value={category}
+     onChange={setCategory}
+     list='category-options'
+     placeholder='Pick one or type a new category'
+    />
+    <datalist id='category-options'>
+     {(categories ?? []).map((c) => (
+      <option key={c.name} value={c.name} />
+     ))}
+    </datalist>
     <TextField id='description' label='Description' value={description} onChange={setDescription} />
 
     <Form.Group controlId='isPublished' className='mt-2'>

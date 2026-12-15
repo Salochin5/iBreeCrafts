@@ -336,3 +336,17 @@ Goal: a store people enjoy spending time in, on phones first.
 ## Tests
 - Backend: the headline setting (saved, shown, cleared, length checked).
 - Playwright at 390 and 1280 px: all earlier flows on the new look, plus night mode (switch, remembered after reload, back to day). Screens 1 to 27 in `docs/e2a-screens`; 25 to 27 are night mode.
+
+# Search and categories
+
+## What changed
+- Search looks at a product's name, brand, category and description (still literal: "1.7" means 1.7, not a pattern).
+- `GET /api/products/categories`: the published categories, most products first, each with a count and a picture from its best-rated product. "Sample category" and empty ones are left out.
+- `GET /api/products?category=Electronics`: one category, any case, works together with `keyword`.
+- Home page: a "Shop by category" row of tiles under the banner (scrolls sideways on phones). Each tile opens `/category/<name>`.
+- A search with no match says so, offers "Ask us to find it" (opens the request form with "Looking for: <words>" filled in, through login if needed), and shows popular products.
+- Admin product edit: the Category box offers the shop's existing categories, so spellings stay the same. A new one can still be typed.
+
+## Tests
+- Backend: `backend/tests/catalog.test.js` (search fields, literal search, drafts hidden, categories list, category filter).
+- Playwright at 390 and 1280 px: tap a category tile, search by brand, search with no match through to the filled-in request form.

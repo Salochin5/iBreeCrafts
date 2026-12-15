@@ -7,7 +7,11 @@ import Paginate from "../components/Paginate";
 import Meta from "../components/Meta";
 import useStore from "../hooks/useStore";
 import useMoney from "../hooks/useMoney";
-import { useGetProductsQuery, useGetTopProductsQuery } from "../slices/productsApi";
+import {
+ useGetProductsQuery,
+ useGetTopProductsQuery,
+ useGetCategoriesQuery,
+} from "../slices/productsApi";
 import { errorMessage } from "../utils/format";
 
 const PAY_NAMES = { mpesa: "M-Pesa", paypal: "PayPal or card", manual: "bank transfer" };
@@ -153,11 +157,74 @@ const RequestTile = () => (
  </Link>
 );
 
-const HomeScreen = () => {
- const { keyword = "", pageNumber = 1 } = useParams();
+// A strip of tappable tiles, one per category, under the banner.
+// On a phone it scrolls sideways.
+const CategoryRow = () => {
+ const { data: categories } = useGetCategoriesQuery();
+ if (!categories || categories.length < 2) return null;
+ return (
+  <nav className='cat-row' aria-label='Shop by category'>
+   <h2 className='section-title'>Shop by category</h2>
+   <ul className='cat-tiles'>
+    {categories.map((c) => (
+     <li key={c.name}>
+      <Link to={`/category/${encodeURIComponent(c.name)}`} className='cat-tile'>
+       <span className='cat-pic'>{c.image && <img src={c.image} alt='' loading='lazy' />}</span>
+       <b>{c.name}</b>
+       <small>
+        {c.count} {c.count === 1 ? "item" : "items"}
+       </small>
+      </Link>
+     </li>
+    ))}
+   </ul>
+  </nav>
+ );
+};
+
+// A search with no match: offer to find it for them, and show what's popular.
+const NoMatch = ({ keyword }) => {
  const { productRequests } = useStore();
- const { data, isLoading, error } = useGetProductsQuery({ keyword, pageNumber });
- const front = !keyword && Number(pageNumber) === 1;
+ const { data: top } = useGetTopProductsQuery();
+ const popular = (top ?? []).slice(0, 4);
+ return (
+  <div className='no-match'>
+   <div className='no-match-ask'>
+    <b>We don't stock "{keyword}" yet.</b>
+    {productRequests ? (
+     <>
+      <p>Send us a link from any shop and we'll get you a price.</p>
+      <Link to={`/request?q=${encodeURIComponent(keyword)}`} className='btn btn-primary'>
+       Ask us to find it
+      </Link>
+     </>
+    ) : (
+     <p>Try another word, or browse the categories.</p>
+    )}
+   </div>
+   {popular.length > 0 && (
+    <>
+     <h3 className='section-subtitle'>Popular right now</h3>
+     <Row className='g-3 g-md-4'>
+      {popular.map((product) => (
+       <Col key={product._id} xs={6} md={4} lg={3}>
+        <Product product={product} />
+       </Col>
+      ))}
+     </Row>
+    </>
+   )}
+  </div>
+ );
+};
+
+const HomeScreen = () => {
+ const { keyword = "", category = "", pageNumber = 1 } = useParams();
+ const { productRequests } = useStore();
+ const { data, isLoading, error } = useGetProductsQuery({ keyword, category, pageNumber });
+ const front = !keyword && !category && Number(pageNumber) === 1;
+ const title = category ? category : keyword ? `Results for "${keyword}"` : "Latest Products";
+ const empty = data?.products.length === 0;
 
  return (
   <>
@@ -165,36 +232,38 @@ const HomeScreen = () => {
    {front && (
     <>
      <Hero />
+     <CategoryRow />
      <Trust />
     </>
    )}
    <section id='products' className='products'>
-    {keyword && (
+    {(keyword || category) && (
      <Link to='/' className='back-link'>
       <i className='fas fa-arrow-left'></i> All products
      </Link>
     )}
-    <h2 className='section-title'>{keyword ? `Results for "${keyword}"` : "Latest Products"}</h2>
+    <h2 className='section-title'>{title}</h2>
     {isLoading ? (
      <Loader />
     ) : error ? (
      <Message variant='danger'>{errorMessage(error)}</Message>
     ) : (
      <>
-      {data.products.length === 0 && <Message>Nothing matches that search yet.</Message>}
+      {empty && keyword && <NoMatch keyword={keyword} />}
+      {empty && !keyword && <Message>Nothing here yet.</Message>}
       <Row className='g-3 g-md-4'>
        {data.products.map((product) => (
         <Col key={product._id} xs={6} md={4} lg={3}>
          <Product product={product} />
         </Col>
        ))}
-       {productRequests && (front || data.products.length === 0) && (
+       {productRequests && (front || (empty && !keyword)) && (
         <Col xs={6} md={4} lg={3}>
          <RequestTile />
         </Col>
        )}
       </Row>
-      <Paginate pages={data.pages} page={data.page} keyword={keyword} />
+      <Paginate pages={data.pages} page={data.page} keyword={keyword} category={category} />
      </>
     )}
    </section>

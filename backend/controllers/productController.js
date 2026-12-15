@@ -23,7 +23,24 @@ const notFound = (res) => {
  throw new Error("Product not found");
 };
 
-// @desc Fetch products (published only; admins may add ?drafts=1)
+// Words a shopper types are matched literally, in the name, brand,
+// category or description, ignoring case.
+const searchFilter = (keyword) => {
+ const words = { $regex: escapeRegex(keyword), $options: "i" };
+ return { $or: [{ name: words }, { brand: words }, { category: words }, { description: words }] };
+};
+
+// One category, whatever its case or stray spaces: "electronics" finds
+// "Electronics", and "Home" finds " Home ".
+const categoryFilter = (category) => ({
+ category: { $regex: `^\\s*${escapeRegex(category)}\\s*$`, $options: "i" },
+});
+
+const queryText = (value) => (typeof value === "string" ? value.trim().slice(0, 100) : "");
+
+// @desc Fetch products (published only; admins may add ?drafts=1).
+//       ?keyword= searches name, brand, category and description;
+//       ?category= keeps one category.
 // @route GET /api/products
 // @access Public
 const getProducts = asyncHandler(async (req, res) => {
@@ -31,13 +48,13 @@ const getProducts = asyncHandler(async (req, res) => {
  const pageNumber = Number(req.query.pageNumber);
  const page = Number.isInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
 
- // Escape the keyword so it is matched literally, not run as a regex.
- const rawKeyword =
-  typeof req.query.keyword === "string" ? req.query.keyword.slice(0, 100) : "";
- const filter = rawKeyword
-  ? { name: { $regex: escapeRegex(rawKeyword), $options: "i" } }
-  : {};
- if (!(isAdmin(req) && req.query.drafts === "1")) Object.assign(filter, PUBLISHED);
+ const keyword = queryText(req.query.keyword);
+ const category = queryText(req.query.category);
+ const parts = [];
+ if (keyword) parts.push(searchFilter(keyword));
+ if (category) parts.push(categoryFilter(category));
+ if (!(isAdmin(req) && req.query.drafts === "1")) parts.push(PUBLISHED);
+ const filter = parts.length ? { $and: parts } : {};
 
  const count = await Product.countDocuments(filter);
  const products = await Product.find(filter)
@@ -248,7 +265,24 @@ const getTopProducts = asyncHandler(async (req, res) => {
  res.json(products);
 });
 
+// @desc The shop's categories with how many products each has and a
+//       picture (from its best-rated product), most products first.
+// @route GET /api/products/categories
+// @access Public
+const getCategories = asyncHandler(async (req, res) => {
+ const categories = await Product.aggregate([
+  { $match: { ...PUBLISHED, category: { $type: "string", $nin: ["", "Sample category"] } } },
+  { $sort: { rating: -1, createdAt: 1 } },
+  { $group: { _id: { $trim: { input: "$category" } }, count: { $sum: 1 }, image: { $first: "$image" } } },
+  { $match: { _id: { $ne: "" } } },
+  { $sort: { count: -1, _id: 1 } },
+  { $limit: 24 },
+ ]);
+ res.json(categories.map(({ _id, count, image }) => ({ name: _id, count, image })));
+});
+
 export {
+ getCategories,
  getProducts,
  getProductById,
  deleteProduct,

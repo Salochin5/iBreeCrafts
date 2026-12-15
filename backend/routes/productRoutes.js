@@ -8,12 +8,14 @@ import {
  updateProduct,
  createProductReview,
  getTopProducts,
+ getCategories,
 } from "../controllers/productController.js";
 import { protect, optionalAuth, admin } from "../middleware/authMiddleware.js";
 
 router.route("/").get(optionalAuth, getProducts).post(protect, admin, createProduct);
 router.route("/:id/reviews").post(protect, createProductReview);
 router.get("/top", getTopProducts);
+router.get("/categories", getCategories);
 router
  .route("/:id")
  .get(optionalAuth, getProductById)

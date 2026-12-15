@@ -650,3 +650,48 @@ test("The + on a product card adds to the cart and keeps the buyer on the page",
  await expect(page.getByRole("heading", { name: "Subtotal (2) items" })).toBeVisible();
  check();
 });
+
+test("Categories and search: a tile opens its category, and a search with no match offers a request", async ({ page }) => {
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const before = await (await admin.get("/api/settings/admin")).json();
+ const on = await admin.put("/api/settings/admin", { headers, data: { productRequests: true } });
+ expect(on.status(), await on.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ try {
+  // The tiles sit on the front page; one opens a page with only that category.
+  await page.goto("/");
+  const row = page.getByRole("navigation", { name: "Shop by category" });
+  await row.getByRole("link", { name: /^Electronics/ }).click();
+  await expect(page).toHaveURL(/\/category\/Electronics$/);
+  await expect(page.getByRole("heading", { name: "Electronics", exact: true })).toBeVisible();
+  const cards = page.locator(".product-card");
+  await expect(cards.first()).toBeVisible();
+  const total = await cards.count();
+  expect(total).toBeGreaterThan(0);
+
+  // Search looks at the brand too, not only the name.
+  await page.goto("/search/Apple");
+  await expect(page.locator(".product-card").first()).toBeVisible();
+
+  // Nothing matches: the buyer gets a way to ask, with their words carried over.
+  await page.goto("/search/zzqx%20blender");
+  await expect(page.getByText('We don\'t stock "zzqx blender" yet.')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Popular right now" })).toBeVisible();
+  await page.getByRole("link", { name: "Ask us to find it" }).click();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await signIn(page, "john@example.com");
+  await expect(page).toHaveURL(/\/request\?q=zzqx%20blender$/);
+  await expect(page.getByLabel("Size, colour, model or anything else")).toHaveValue("Looking for: zzqx blender");
+  check();
+ } finally {
+  await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+  const { mpesaConfigured, ...restore } = before; // eslint-disable-line no-unused-vars
+  const back = await admin.put("/api/settings/admin", { headers, data: restore });
+  expect(back.status(), await back.text()).toBe(200);
+  await admin.post("/api/users/logout", { headers });
+ }
+});
