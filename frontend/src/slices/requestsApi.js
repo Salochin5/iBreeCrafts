@@ -38,6 +38,11 @@ export const requestsApi = apiSlice.injectEndpoints({
    query: ({ id, reason }) => ({ url: `/api/requests/${id}/decline`, method: "PUT", body: { reason } }),
    invalidatesTags: (result, error, { id }) => tags(id),
   }),
+  // Send a request to Millie, the scout agent, again.
+  rescoutRequest: builder.mutation({
+   query: (id) => ({ url: `/api/requests/${id}/scout`, method: "POST" }),
+   invalidatesTags: (result, error, id) => [{ type: "Request", id }],
+  }),
   cancelRequest: builder.mutation({
    query: (id) => ({ url: `/api/requests/${id}/cancel`, method: "PUT" }),
    invalidatesTags: (result, error, id) => tags(id),
@@ -63,5 +68,6 @@ export const {
  useQuoteRequestMutation,
  useDeclineRequestMutation,
  useCancelRequestMutation,
+ useRescoutRequestMutation,
  useOrderRequestMutation,
 } = requestsApi;

@@ -10,6 +10,8 @@ import { protect } from "./middleware/authMiddleware.js";
 import { getStoreSettings } from "./services/storeSettings.js";
 import { downloadFile } from "./controllers/orderController.js";
 import { mpesaCallback } from "./controllers/mpesaController.js";
+import { saveDraft } from "./controllers/requestController.js";
+import { scoutAuth } from "./utils/scout.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 
 import productRoutes from "./routes/productRoutes.js";
@@ -55,6 +57,9 @@ const createApp = () => {
  // Safaricom posts payment results here (server to server, no Origin), so it
  // comes before the origin check. The secret in the path guards it.
  app.post("/api/mpesa/callback/:secret", mpesaCallback);
+ // Millie, the scout agent, sends draft prices here (server to server, no
+ // Origin). Her key (SCOUT_API_KEY) guards it.
+ app.put("/api/scout/requests/:id/draft", scoutAuth, saveDraft);
 
  // Anything that changes something must come from an allowed origin.
  app.use("/api", originCheck);

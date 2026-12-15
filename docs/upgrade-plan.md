@@ -377,3 +377,16 @@ A shopper's request was saved and the Telegram alert went out, but an admin who 
 ## Tests
 - Backend: `backend/tests/requests.test.js` (the count: admins only, goes up with a request, down once it's priced).
 - Playwright at 1280 px: an admin has the list open, a shopper asks from another browser, and the admin sees the request and the count without reloading.
+
+# Millie drafts prices for requests
+
+## What changed
+- Each new request goes straight to Millie, the scout agent, at `SCOUT_WEBHOOK_URL`, signed with `SCOUT_WEBHOOK_SECRET`. No night batch. It carries the link, details, quantity and the shop's pricing rules, never the shopper's name or contact.
+- Millie sends a draft to `PUT /api/scout/requests/:id/draft` with `SCOUT_API_KEY`: the price per item abroad (USD or the shop's currency) and the weight. The store works out the price from **Admin > Settings > Requests**: delivery per kg, minimum delivery, markup %, and the USD rate. It can also say a request can't be priced.
+- You get a Telegram message with the draft. The request page shows Millie's find and fills in the price form; you change anything and press Send price. The list marks "Draft ready" or "Can't get it". "Ask Millie again" resends a request.
+- Shoppers never see drafts or the pricing rules.
+- Off until all three SCOUT_ values are set. Details for Millie's side: `docs/millie-scout.md`.
+
+## Tests
+- Backend: `backend/tests/scout.test.js` (signed call without buyer details, resend when Millie doesn't answer, key check, price maths, minimum fee, shop-currency prices, can't-price, only while waiting, missing USD rate, settings hidden from visitors).
+- Playwright at 1280 px: rules in Settings, a shopper asks, Millie drafts, the list shows "Draft ready", the admin changes delivery and sends, the shopper sees the price.

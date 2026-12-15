@@ -23,6 +23,28 @@ const productRequestSchema = new mongoose.Schema(
    validUntil: { type: Date },
    quotedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
+  // Millie's draft price. The shop reviews it, and only a quote reaches the
+  // buyer. Never shown to the buyer.
+  draft: {
+   currency: { type: String },
+   itemPrice: { type: Number },
+   shipping: { type: Number },
+   total: { type: Number },
+   // What she found: the price per item in the shop abroad, and the weight.
+   sourcePrice: { type: Number },
+   sourceCurrency: { type: String },
+   weightKg: { type: Number },
+   title: { type: String },
+   note: { type: String },
+   // She couldn't price it (sold out, blocked, not shipped...): see note.
+   unavailable: { type: Boolean },
+   draftedAt: { type: Date },
+  },
+  // When the store told Millie about it, and whether she answered the call.
+  scout: {
+   sentAt: { type: Date },
+   delivered: { type: Boolean },
+  },
   declineReason: { type: String },
   order: { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
  },

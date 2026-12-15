@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Table, Button, Form } from "react-bootstrap";
+import { Table, Button, Form, Badge } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
@@ -74,9 +74,29 @@ const RequestListScreen = () => {
         <td>{r.user?.name}</td>
         <td>{siteOf(r.url)}</td>
         <td>{r.qty}</td>
-        <td>{r.quote?.total != null ? formatPrice(r.quote.total, r.quote.currency) : ""}</td>
+        <td>
+         {r.quote?.total != null ? (
+          formatPrice(r.quote.total, r.quote.currency)
+         ) : r.draft?.total != null ? (
+          <span className='text-muted' title='Draft, not sent yet'>
+           {formatPrice(r.draft.total, r.draft.currency)} (draft)
+          </span>
+         ) : (
+          ""
+         )}
+        </td>
         <td>
          <RequestStatus request={r} />
+         {r.status === "requested" && r.draft?.draftedAt && (
+          <Badge
+           bg={r.draft.unavailable ? "danger" : "info"}
+           text={r.draft.unavailable ? undefined : "dark"}
+           className='ms-1'
+           data-testid='draft-badge'
+          >
+           {r.draft.unavailable ? "Can't get it" : "Draft ready"}
+          </Badge>
+         )}
         </td>
         <td>
          <Button as={Link} to={`/request/${r._id}`} className='btn-sm my-1'>

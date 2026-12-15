@@ -14,7 +14,9 @@ import {
  useDeclineRequestMutation,
  useCancelRequestMutation,
  useOrderRequestMutation,
+ useRescoutRequestMutation,
 } from "../slices/requestsApi";
+import { useGetAdminSettingsQuery } from "../slices/settingsApi";
 import { errorMessage, formatPrice, PAYMENT_LABELS, siteOf } from "../utils/format";
 
 const METHOD_KEYS = { "M-Pesa": "mpesa", PayPal: "paypal", Manual: "manual" };
@@ -27,10 +29,72 @@ const Field = ({ id, label, value, onChange, ...rest }) => (
  </Form.Group>
 );
 
-// Admin: give or change the all-in price, or say no.
+const timeOf = (iso) =>
+ new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+// Admin: what Millie, the scout agent, found, and whether she got the request.
+const ScoutPanel = ({ request }) => {
+ const { data: settings } = useGetAdminSettingsQuery();
+ const [rescout, { isLoading, error }] = useRescoutRequestMutation();
+ const name = settings?.scoutName || "Millie";
+ const d = request.draft;
+ if (!settings?.scoutConfigured && !d) return null;
+ const waiting = request.status === "requested";
+
+ return (
+  <Card className='mt-3' data-testid='scout-draft'>
+   <Card.Body>
+    <h2 className='h5'>{name}'s draft</h2>
+    {d?.unavailable ? (
+     <Message variant='warning'>
+      {name} couldn't price this: {d.note}
+     </Message>
+    ) : d?.draftedAt ? (
+     <>
+      <p className='mb-1'>
+       Found {d.title ? <strong>{d.title}</strong> : "it"} at{" "}
+       <strong>{formatPrice(d.sourcePrice, d.sourceCurrency)}</strong> per item
+       {d.weightKg != null ? `, ${d.weightKg} kg each` : ", with no weight (minimum delivery used)"}.
+      </p>
+      <p className='mb-1'>
+       Draft: {formatPrice(d.itemPrice, d.currency)} per item + {formatPrice(d.shipping, d.currency)} delivery ={" "}
+       <strong data-testid='draft-total'>{formatPrice(d.total, d.currency)}</strong>
+      </p>
+      {d.note && <p className='mb-1 text-muted' style={{ whiteSpace: "pre-wrap" }}>{d.note}</p>}
+      {waiting && (
+       <p className='mb-0 small text-muted'>
+        It's filled in below. Check it, change anything, then press Send price. The buyer sees nothing until you do.
+       </p>
+      )}
+     </>
+    ) : request.scout?.sentAt ? (
+     <p className='mb-1'>
+      {request.scout.delivered
+       ? `Sent to ${name} at ${timeOf(request.scout.sentAt)}. Her draft will show here.`
+       : `${name} didn't answer at ${timeOf(request.scout.sentAt)}.`}
+     </p>
+    ) : (
+     <p className='mb-1'>Not sent to {name} yet.</p>
+    )}
+    {d?.draftedAt && <p className='mb-1 small text-muted'>Drafted {timeOf(d.draftedAt)}</p>}
+    {error && <Message variant='danger'>{errorMessage(error)}</Message>}
+    {waiting && settings?.scoutConfigured && (
+     <Button variant='outline-secondary' size='sm' className='mt-1' disabled={isLoading} onClick={() => rescout(request._id)}>
+      Ask {name} again
+     </Button>
+    )}
+   </Card.Body>
+  </Card>
+ );
+};
+
+// Admin: give or change the all-in price, or say no. A draft from Millie
+// fills the form until the shop has sent a price of its own.
 const AdminPanel = ({ request, currency }) => {
- const [itemPrice, setItemPrice] = useState(request.quote?.itemPrice ?? "");
- const [shipping, setShipping] = useState(request.quote?.shipping ?? "");
+ const draft = request.draft?.draftedAt && !request.draft.unavailable ? request.draft : null;
+ const start = request.quote?.total != null ? request.quote : draft;
+ const [itemPrice, setItemPrice] = useState(start?.itemPrice ?? "");
+ const [shipping, setShipping] = useState(start?.shipping ?? "");
  const [note, setNote] = useState(request.quote?.note ?? "");
  const [validDays, setValidDays] = useState(7);
  const [reason, setReason] = useState("");
@@ -205,8 +269,12 @@ const AcceptPanel = ({ request }) => {
 
 const RequestDetailsScreen = () => {
  const { id } = useParams();
- const { data: request, isLoading, error } = useGetRequestQuery(id);
  const { data: user } = useGetSessionQuery();
+ // An admin sees Millie's draft arrive without reloading.
+ const { data: request, isLoading, error } = useGetRequestQuery(id, {
+  pollingInterval: user?.isAdmin ? 15_000 : 0,
+  refetchOnFocus: true,
+ });
  const { displayCurrency } = useStore();
  const [cancel, { isLoading: cancelling, error: cancelError }] = useCancelRequestMutation();
 
@@ -331,8 +399,13 @@ const RequestDetailsScreen = () => {
       </>
      )}
 
+     {user?.isAdmin && request.status === "requested" && <ScoutPanel request={request} />}
      {user?.isAdmin && OPEN.includes(request.status) && (
-      <AdminPanel request={request} currency={displayCurrency || q?.currency || ""} />
+      <AdminPanel
+       key={request.draft?.draftedAt ?? "none"}
+       request={request}
+       currency={displayCurrency || q?.currency || ""}
+      />
      )}
     </Col>
    </Row>
