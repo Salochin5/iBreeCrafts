@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { Form, Button, Row, Col, Table } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
@@ -13,7 +13,10 @@ const RequestScreen = () => {
  const navigate = useNavigate();
  const { storeName, productRequests, isLoading: storeLoading } = useStore();
  const [url, setUrl] = useState("");
- const [details, setDetails] = useState("");
+ // From a search that found nothing: start the details with those words.
+ const [searchParams] = useSearchParams();
+ const searched = (searchParams.get("q") ?? "").trim().slice(0, 100);
+ const [details, setDetails] = useState(searched ? `Looking for: ${searched}` : "");
  const [qty, setQty] = useState(1);
  const [createRequest, { isLoading: sending, error: sendError }] = useCreateRequestMutation();
  const { data: requests, isLoading, error } = useGetMyRequestsQuery(undefined, { skip: !productRequests });

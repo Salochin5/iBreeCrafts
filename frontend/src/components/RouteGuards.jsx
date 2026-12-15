@@ -7,7 +7,8 @@ const useGuard = (allowed) => {
  const location = useLocation();
  if (isLoading) return <Loader />;
  if (allowed(user)) return <Outlet />;
- const redirect = encodeURIComponent(location.pathname.slice(1));
+ // Keep the query too, so /request?q=... comes back with its words.
+ const redirect = encodeURIComponent(location.pathname.slice(1) + location.search);
  return <Navigate to={`/login?redirect=${redirect}`} replace />;
 };
 

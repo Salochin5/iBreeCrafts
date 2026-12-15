@@ -5,10 +5,20 @@ const LIST = { type: "Product", id: "LIST" };
 export const productsApi = apiSlice.injectEndpoints({
  endpoints: (builder) => ({
   getProducts: builder.query({
-   query: ({ keyword = "", pageNumber = 1, drafts = false } = {}) => ({
+   query: ({ keyword = "", category = "", pageNumber = 1, drafts = false } = {}) => ({
     url: "/api/products",
-    params: { keyword, pageNumber, ...(drafts ? { drafts: 1 } : {}) },
+    params: {
+     keyword,
+     pageNumber,
+     ...(category ? { category } : {}),
+     ...(drafts ? { drafts: 1 } : {}),
+    },
    }),
+   providesTags: [LIST],
+  }),
+  // [{ name, count, image }], most products first.
+  getCategories: builder.query({
+   query: () => "/api/products/categories",
    providesTags: [LIST],
   }),
   getTopProducts: builder.query({
@@ -68,6 +78,7 @@ export const productsApi = apiSlice.injectEndpoints({
 export const {
  useGetProductsQuery,
  useGetTopProductsQuery,
+ useGetCategoriesQuery,
  useGetProductDetailsQuery,
  useCreateProductMutation,
  useUpdateProductMutation,
