@@ -188,6 +188,8 @@ Goal: one codebase that runs Offeet's own store and any client's store, with onl
 - `npm run seed:demo`: a demo set with every product type, marked `isDemo: true` and named `[Demo] …`, which it replaces on each run. Demo users are added only outside production.
 - `npm run seed:offeet`: Offeet's services as unpublished drafts, upserted by name. They are portfolio website AED 99, business website AED 249, Google Maps listing AED 199, WhatsApp automation AED 399 and YouTube thumbnail AED 25.
 - `npm run seed:reset` wipes the database (outside production only).
+- `npm run seed:clear-demo` removes the demo set: `[Demo]` products, the demo users (admin@example.com, john@example.com, jane@example.com) and the orders they placed. Real products, users and orders stay. It works in production too.
+- The store never goes live with demo data: with `NODE_ENV=production`, the server refuses to start while any demo product or demo user is in the database, and says to run `npm run seed:clear-demo`. If the demo admin was your only admin, run `npm run create-admin` afterwards.
 - Users are never seeded in production. `npm run create-admin -- --name … --email …` reads the password from a hidden prompt (or stdin) and refuses if an admin already exists.
 
 ## 10. Frontend

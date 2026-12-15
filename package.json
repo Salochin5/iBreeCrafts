@@ -15,6 +15,7 @@
   "seed:demo": "node backend/seeder demo",
   "seed:offeet": "node backend/seeder offeet",
   "seed:reset": "node backend/seeder reset",
+  "seed:clear-demo": "node backend/seeder clear-demo",
   "create-admin": "node backend/scripts/create-admin.js"
  },
  "author": "Salochin",
