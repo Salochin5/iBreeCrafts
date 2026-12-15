@@ -6,12 +6,15 @@ import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import RequestStatus from "../components/RequestStatus";
 import useStore from "../hooks/useStore";
+import { useGetSessionQuery } from "../slices/usersApi";
 import { useCreateRequestMutation, useGetMyRequestsQuery } from "../slices/requestsApi";
 import { errorMessage, formatPrice, siteOf } from "../utils/format";
 
 const RequestScreen = () => {
  const navigate = useNavigate();
  const { storeName, productRequests, isLoading: storeLoading } = useStore();
+ const { data: userInfo } = useGetSessionQuery();
+ const isAdmin = Boolean(userInfo?.isAdmin);
  const [url, setUrl] = useState("");
  // From a search that found nothing: start the details with those words.
  const [searchParams] = useSearchParams();
@@ -19,10 +22,22 @@ const RequestScreen = () => {
  const [details, setDetails] = useState(searched ? `Looking for: ${searched}` : "");
  const [qty, setQty] = useState(1);
  const [createRequest, { isLoading: sending, error: sendError }] = useCreateRequestMutation();
- const { data: requests, isLoading, error } = useGetMyRequestsQuery(undefined, { skip: !productRequests });
+ const { data: requests, isLoading, error } = useGetMyRequestsQuery(undefined, { skip: !productRequests || isAdmin });
 
  if (storeLoading) return <Loader />;
  if (!productRequests) return <Message>This shop doesn't take requests right now.</Message>;
+ // The shop prices requests; it doesn't send them to itself.
+ if (isAdmin)
+  return (
+   <>
+    <Meta title='Request a product' />
+    <h1>Request a product</h1>
+    <Message>
+     This is where shoppers paste a link to ask for a price. Their requests wait for you in{" "}
+     <Link to='/admin/requests'>Requests to price</Link>.
+    </Message>
+   </>
+  );
 
  const submitHandler = async (e) => {
   e.preventDefault();

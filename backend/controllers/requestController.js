@@ -116,6 +116,13 @@ export const getRequests = asyncHandler(async (req, res) => {
  res.json(requests.map(json));
 });
 
+// @desc How many requests wait for a price, for the admin's badge
+// @route GET /api/requests/count
+// @access Private/Admin
+export const getRequestCount = asyncHandler(async (req, res) => {
+ res.json({ waiting: await ProductRequest.countDocuments({ status: "requested" }) });
+});
+
 // @desc One request
 // @route GET /api/requests/:id
 // @access Private (owner or admin)

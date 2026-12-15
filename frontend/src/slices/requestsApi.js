@@ -21,6 +21,11 @@ export const requestsApi = apiSlice.injectEndpoints({
    query: (status) => (status ? `/api/requests?status=${status}` : "/api/requests"),
    providesTags: [{ type: "Request", id: "LIST" }],
   }),
+  // Requests waiting for a price, for the admin's badge.
+  getRequestCount: builder.query({
+   query: () => "/api/requests/count",
+   providesTags: [{ type: "Request", id: "LIST" }],
+  }),
   getRequest: builder.query({
    query: (id) => `/api/requests/${id}`,
    providesTags: (result, error, id) => [{ type: "Request", id }],
@@ -53,6 +58,7 @@ export const {
  useCreateRequestMutation,
  useGetMyRequestsQuery,
  useGetRequestsQuery,
+ useGetRequestCountQuery,
  useGetRequestQuery,
  useQuoteRequestMutation,
  useDeclineRequestMutation,

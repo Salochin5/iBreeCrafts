@@ -5,6 +5,7 @@ import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import RequestStatus from "../components/RequestStatus";
+import useWaitingRequests from "../hooks/useWaitingRequests";
 import { useGetRequestsQuery } from "../slices/requestsApi";
 import { errorMessage, formatPrice, siteOf } from "../utils/format";
 
@@ -19,7 +20,15 @@ const FILTERS = [
 
 const RequestListScreen = () => {
  const [status, setStatus] = useState("requested");
- const { data: requests, isLoading, error } = useGetRequestsQuery(status);
+ // New requests come from shoppers' browsers, not this one: fetch fresh on
+ // opening the page, when the tab regains focus, and every 30 seconds.
+ const { data: requests, isLoading, error } = useGetRequestsQuery(status, {
+  refetchOnMountOrArgChange: true,
+  refetchOnFocus: true,
+  pollingInterval: 30_000,
+ });
+ // Opening the list also refreshes the waiting count in the header.
+ useWaitingRequests(true);
 
  return (
   <>
