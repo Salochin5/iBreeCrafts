@@ -1,5 +1,5 @@
 import Setting from "../models/settingModel.js";
-import { envStoreSettings, validateStoreSettings } from "../config/settings.js";
+import { envStoreSettings, validateStoreSettings, paypalConfig } from "../config/settings.js";
 import { mpesaReady } from "../utils/mpesa.js";
 import { emailReady } from "../utils/email.js";
 import { scoutReady, scoutName } from "../utils/scout.js";
@@ -46,6 +46,12 @@ export const clearStoreSettingsCache = () => {
  cache = null;
 };
 
+/** PayPal shows once its keys are set and there is a rate to charge at. */
+export const paypalReady = (s) => {
+ const { clientId, clientSecret } = paypalConfig();
+ return Boolean(clientId && clientSecret && s.exchangeRate);
+};
+
 /**
  * What any visitor may see (no allowed-origins list, no request pricing
  * rules). M-Pesa shows only once its keys are set.
@@ -54,7 +60,11 @@ export const publicStoreSettings = (s) => {
  const { allowedOrigins, requestPricing, ...rest } = s; // eslint-disable-line no-unused-vars
  return {
   ...rest,
-  paymentMethods: { ...rest.paymentMethods, mpesa: rest.paymentMethods.mpesa && mpesaReady() },
+  paymentMethods: {
+   ...rest.paymentMethods,
+   mpesa: rest.paymentMethods.mpesa && mpesaReady(),
+   paypal: rest.paymentMethods.paypal && paypalReady(rest),
+  },
  };
 };
 
@@ -62,6 +72,7 @@ export const publicStoreSettings = (s) => {
 export const adminStoreSettings = (s) => ({
  ...s,
  mpesaConfigured: mpesaReady(),
+ paypalConfigured: paypalReady(s),
  emailConfigured: emailReady(),
  scoutConfigured: scoutReady(),
  scoutName: scoutName(),

@@ -45,3 +45,13 @@ export const sendTelegram = async (text) => {
 export const alertNewOrder = (order) => sendTelegram(`🛒 New order\n${describe(order)}`);
 
 export const alertPaidOrder = (order) => sendTelegram(`✅ Paid\n${describe(order)}`);
+
+export const alertPaymentReported = (order) =>
+ sendTelegram(
+  `💸 Buyer says they've paid\n${describe(order)}` +
+   (order.paymentReportNote ? `\nThey wrote: ${order.paymentReportNote}` : "") +
+   "\nCheck your account, then mark it paid in Admin > Orders."
+ );
+
+export const alertPaymentMethodChanged = (order, from) =>
+ sendTelegram(`🔁 Payment method changed from ${from}\n${describe(order)}`);

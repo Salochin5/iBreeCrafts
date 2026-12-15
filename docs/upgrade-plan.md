@@ -390,3 +390,16 @@ A shopper's request was saved and the Telegram alert went out, but an admin who 
 ## Tests
 - Backend: `backend/tests/scout.test.js` (signed call without buyer details, resend when Millie doesn't answer, key check, price maths, minimum fee, shop-currency prices, can't-price, only while waiting, missing USD rate, settings hidden from visitors).
 - Playwright at 1280 px: rules in Settings, a shopper asks, Millie drafts, the list shows "Draft ready", the admin changes delivery and sends, the shopper sees the price.
+
+# Easier paying
+
+## What changed
+- **Your requests** has a button on each row: **View and pay** when a price is ready, **View order** once it's ordered, otherwise **View**.
+- **WhatsApp or bank transfer** orders show numbered steps: the order number with a **Copy** button, the amount to pay with your instructions, **Open WhatsApp** (the message carries the order number, total and items; **Email us** if no WhatsApp number is set), and **I've sent the payment** with an optional reference. The status reads "Waiting for your payment", then "Payment sent: waiting for the shop to confirm". You get a Telegram message, and the admin view of the order shows what the buyer wrote. Only an admin still marks it paid.
+- Unpaid orders have **Change payment method** for any other method the shop takes. The total never changes. It waits while an M-Pesa prompt is open or a PayPal capture is running. An M-Pesa prompt paid after a switch still pays the order. `PUT /api/orders/:id/payment-method`, `POST /api/orders/:id/payment-sent` (owner only).
+- **PayPal or card** shows at checkout only once `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and an exchange rate are set; Settings says when they're missing. Card payments come through PayPal's "Debit or Credit Card" button.
+- Settings shows what the exchange rate means ("A KES 1000 order asks PayPal for USD 7.72") and warns when it looks wrong for the currency, e.g. the dirham's 3.6725 on a shilling shop.
+
+## Tests
+- Backend: `backend/tests/api.test.js` (payment sent: owner only, transfer orders only, one ping; change method: owner only, available methods only, same total, not once paid; PayPal hidden without keys).
+- Playwright: View and pay from the list, View order after paying, copy the order number, Open WhatsApp link, switch to PayPal and back, I've sent the payment, the admin sees it.

@@ -270,20 +270,45 @@ test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, test
  const orderUrl = new URL(page.url()).pathname;
  const orderId = orderUrl.split("/").pop();
  const instructions = page.getByTestId("manual-instructions");
+ await expect(page.getByText("Waiting for your payment")).toBeVisible();
  await expect(instructions).toContainText("Message us on WhatsApp with your order number");
- const wa = instructions.getByRole("button", { name: "Message us on WhatsApp" });
+ await expect(instructions).toContainText(`Pay ${money(36.75)}`);
+ await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+ await instructions.getByRole("button", { name: "Copy order number" }).click();
+ await expect(instructions.getByRole("button", { name: "Copy order number" })).toContainText("Copied");
+ expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(orderId);
+ const wa = instructions.getByRole("button", { name: "Open WhatsApp" });
  await expect(wa).toHaveAttribute("href", new RegExp(`^https://wa\\.me/971500000000\\?text=.*${orderId}`));
+ await shot("11-order-manual");
+
+ // ---- Pay another way, then back ----
+ // The PayPal code loads only once the buyer picks PayPal.
+ expect(paypalSdkRequests).toBe(0);
+ await page.getByRole("button", { name: "Change payment method" }).click();
+ await page.getByRole("button", { name: "Pay with PayPal or card" }).click();
+ await expect(page.getByTestId("paypal-checkout")).toBeVisible();
+ await expect(page.getByTestId("manual-instructions")).toHaveCount(0);
+ await page.getByRole("button", { name: "Change payment method" }).click();
+ await page.getByRole("button", { name: "Pay with WhatsApp or bank transfer" }).click();
+ await expect(instructions).toBeVisible();
+
+ // ---- "I've sent the payment" ----
+ await instructions.getByLabel(/Add the reference/).fill("Bank ref E2E-SENT");
+ await instructions.getByRole("button", { name: "I've sent the payment" }).click();
+ await expect(page.getByText("Payment sent: waiting for the shop to confirm")).toBeVisible();
+ await expect(instructions).toContainText("We're checking your payment");
  await expect(page.getByText("Download available once paid")).toBeVisible();
  await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
  await expect(page.getByTestId("paypal-checkout")).toHaveCount(0);
  await expect(page.getByRole("button", { name: "Mark As Paid" })).toHaveCount(0);
- await shot("11-order-manual");
+ await shot("11b-order-payment-sent");
  await logout(page, "John Doe");
 
  // ---- The admin marks it paid, with a note ----
  await signIn(page, "admin@example.com");
  await page.goto(orderUrl);
  await expect(page.getByTestId("manual-instructions")).toHaveCount(0);
+ await expect(page.getByText(/Buyer says paid:.*Bank ref E2E-SENT/)).toBeVisible();
  await page.getByLabel("Payment note (admin)").fill("Bank transfer ref E2E-1");
  await page.getByRole("button", { name: "Mark As Paid" }).click();
  await expect(page.getByText(/^Paid on/)).toBeVisible();
@@ -305,8 +330,6 @@ test("digital purchase paid by WhatsApp or bank transfer", async ({ page }, test
  const body = fs.readFileSync(await download.path(), "utf8");
  expect(body).toContain("This is a demo download.");
 
- // The PayPal code was never loaded for this order.
- expect(paypalSdkRequests).toBe(0);
  check();
 });
 
@@ -450,7 +473,11 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
 
   // ---- The buyer accepts and pays by M-Pesa ----
   await signIn(page, "john@example.com");
-  await page.goto(requestUrl);
+  await page.goto("/request");
+  const mine = page.getByRole("row", { name: /amazon\.com/ }).first();
+  await expect(mine.getByTestId("request-status")).toHaveText("Price ready");
+  await mine.getByRole("link", { name: "View and pay" }).click();
+  await expect(page).toHaveURL(requestUrl);
   await expect(page.getByTestId("request-total")).toHaveText(money(9300, "KES"));
   await page.getByLabel("Address").fill("Moi Avenue 1");
   await page.getByLabel("Town").fill("Nairobi");
@@ -466,7 +493,11 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
   await pay.getByRole("button", { name: "Pay KES 9300.00" }).click();
   await expect(page.getByText(/^Paid on/)).toBeVisible({ timeout: 15000 });
   await shot("21-request-order-paid");
+  const orderUrl = page.url();
 
+  await page.goto("/request");
+  await page.getByRole("row", { name: /amazon\.com/ }).first().getByRole("link", { name: "View order" }).click();
+  await expect(page).toHaveURL(orderUrl);
   await page.goto(requestUrl);
   await expect(page.getByTestId("request-status")).toHaveText("Ordered");
   check();

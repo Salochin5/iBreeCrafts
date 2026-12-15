@@ -7,6 +7,21 @@ import { useGetAdminSettingsQuery, useUpdateSettingsMutation } from "../slices/s
 import { useUploadProductImageMutation } from "../slices/productsApi";
 import { errorMessage } from "../utils/format";
 
+// Roughly how many of each currency make 1 US dollar, to catch a rate typed
+// for the wrong currency (e.g. the dirham's 3.6725 on a shilling shop).
+const USD_RANGES = {
+ KES: [90, 200], UGX: [2500, 5000], TZS: [1800, 3500], RWF: [900, 2000], NGN: [600, 2500],
+ AED: [3.6, 3.75], SAR: [3.7, 3.8], QAR: [3.6, 3.7], EUR: [0.7, 1.2], GBP: [0.6, 1],
+ INR: [70, 110], ZAR: [12, 25], USD: [1, 1],
+};
+
+const rateLooksOff = (display, charge, rate) => {
+ const r = Number(rate);
+ if (charge !== "USD" || !USD_RANGES[display] || !(r > 0)) return null;
+ const [lo, hi] = USD_RANGES[display];
+ return r < lo || r > hi ? `1 USD is usually between ${lo} and ${hi} ${display}. Check this rate before you save.` : null;
+};
+
 const Text = ({ id, label, value, onChange, hint, type = "text", ...rest }) => (
  <Form.Group controlId={id} className='mb-2'>
   <Form.Label>{label}</Form.Label>
@@ -200,6 +215,15 @@ const SettingsForm = ({ settings }) => {
       onChange={set("exchangeRate")}
       hint='Only needed for PayPal. Fixed rate, e.g. 129.5 KES per USD. Must be 1 if both currencies are the same.'
      />
+     {Number(s.exchangeRate) > 0 && s.displayCurrency && s.chargeCurrency && (
+      <Form.Text className='d-block mb-2' data-testid='rate-preview'>
+       A {s.displayCurrency} 1000 order asks PayPal for {s.chargeCurrency}{" "}
+       {(Math.ceil((1000 / Number(s.exchangeRate)) * 100) / 100).toFixed(2)}.
+      </Form.Text>
+     )}
+     {rateLooksOff(s.displayCurrency, s.chargeCurrency, s.exchangeRate) && (
+      <Message variant='warning'>{rateLooksOff(s.displayCurrency, s.chargeCurrency, s.exchangeRate)}</Message>
+     )}
      <Form.Group controlId='viewCurrencies' className='mb-2'>
       <Form.Label>Other currencies buyers can view prices in</Form.Label>
       <Form.Control
@@ -268,6 +292,12 @@ const SettingsForm = ({ settings }) => {
       checked={s.paymentMethods.paypal}
       onChange={(e) => setIn("paymentMethods", "paypal")(e.target.checked)}
      />
+     {s.paymentMethods.paypal && !settings.paypalConfigured && (
+      <Form.Text muted className='d-block mb-2' data-testid='paypal-keys-missing'>
+       Buyers won't see PayPal or card until the server has its keys (PAYPAL_CLIENT_ID and
+       PAYPAL_CLIENT_SECRET in .env) and an exchange rate is set.
+      </Form.Text>
+     )}
      <Form.Check
       id='pay-manual'
       type='switch'

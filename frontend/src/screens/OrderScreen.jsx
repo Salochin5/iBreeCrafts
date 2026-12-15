@@ -11,34 +11,162 @@ import { useGetSessionQuery } from "../slices/usersApi";
 import {
  useGetOrderDetailsQuery,
  useMarkOrderPaidMutation,
+ useChangePaymentMethodMutation,
+ useReportPaymentSentMutation,
  useCreateDownloadLinkMutation,
  useDeliverOrderMutation,
 } from "../slices/ordersApi";
 import useStore from "../hooks/useStore";
-import { errorMessage, paymentLabel, whatsappLink } from "../utils/format";
+import { errorMessage, formatPrice, METHOD_KEYS, paymentLabel, whatsappLink } from "../utils/format";
 
 // The PayPal SDK wrapper loads only when an unpaid PayPal order is shown.
 const PayPalCheckout = lazy(() => import("../components/PayPalCheckout"));
 
-// "WhatsApp or bank transfer": what the buyer does next.
-const ManualInstructions = ({ order }) => {
- const { manualPaymentInstructions, contact, storeName } = useStore();
- const link = whatsappLink(
-  contact.whatsapp,
-  `Hello ${storeName}, I'd like to pay for order ${order._id}.`
+// A button that copies a short text, e.g. the order number.
+const CopyButton = ({ text, label }) => {
+ const [copied, setCopied] = useState(false);
+ return (
+  <Button
+   size='sm'
+   variant='outline-secondary'
+   aria-label={label}
+   onClick={async () => {
+    try {
+     await navigator.clipboard.writeText(text);
+    } catch {
+     // Older browsers: select the text so a long press copies it.
+     window.prompt("Copy your order number", text);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+   }}
+  >
+   <i className={`fas ${copied ? "fa-check" : "fa-copy"}`}></i> {copied ? "Copied" : "Copy"}
+  </Button>
  );
+};
+
+// "WhatsApp or bank transfer": what the buyer does next, step by step.
+const ManualInstructions = ({ order, currency }) => {
+ const { manualPaymentInstructions, contact, storeName } = useStore();
+ const [note, setNote] = useState("");
+ const [reportSent, { isLoading, error }] = useReportPaymentSentMutation();
+ const total = formatPrice(order.totalPrice, currency);
+ const message =
+  `Hello ${storeName}, I'd like to pay for order ${order._id} (${total}).` +
+  (order.orderItems.length ? ` Items: ${order.orderItems.map((i) => `${i.qty} × ${i.name}`).join(", ")}.` : "");
+ const link = whatsappLink(contact.whatsapp, message);
+ const mail = contact.email
+  ? `mailto:${contact.email}?subject=${encodeURIComponent(`Payment for order ${order._id}`)}&body=${encodeURIComponent(message)}`
+  : "";
  return (
   <div data-testid='manual-instructions'>
    <h3 className='h5 pt-0'>How to pay</h3>
-   <p style={{ whiteSpace: "pre-line" }}>{manualPaymentInstructions}</p>
-   <p className='small'>
-    Your order number: <strong>{order._id}</strong>
-   </p>
-   {link && (
-    <Button as='a' href={link} target='_blank' rel='noopener noreferrer' variant='success' className='w-100'>
-     <i className='fab fa-whatsapp'></i> Message us on WhatsApp
+   <ol className='ps-3 mb-0 pay-steps'>
+    <li className='mb-3'>
+     <div className='small'>Your order number</div>
+     <div className='d-flex align-items-center gap-2 flex-wrap'>
+      <strong className='text-break' data-testid='order-number'>
+       {order._id}
+      </strong>
+      <CopyButton text={order._id} label='Copy order number' />
+     </div>
+    </li>
+    <li className='mb-3'>
+     Pay <strong>{total}</strong>
+     {manualPaymentInstructions ? (
+      <p className='small mb-0 mt-1' style={{ whiteSpace: "pre-line" }}>
+       {manualPaymentInstructions}
+      </p>
+     ) : (
+      <span className='small'> as {storeName} tells you on WhatsApp.</span>
+     )}
+    </li>
+    <li className='mb-3'>
+     Send us the order number{manualPaymentInstructions ? " and your payment proof" : ""}.
+     {link ? (
+      <Button as='a' href={link} target='_blank' rel='noopener noreferrer' variant='success' className='w-100 mt-2'>
+       <i className='fab fa-whatsapp'></i> Open WhatsApp
+      </Button>
+     ) : mail ? (
+      <Button as='a' href={mail} variant='success' className='w-100 mt-2'>
+       <i className='fas fa-envelope'></i> Email us
+      </Button>
+     ) : null}
+    </li>
+    <li>
+     {order.paymentReportedAt ? (
+      <Message variant='info'>Thanks. We're checking your payment and will confirm it here.</Message>
+     ) : (
+      <Form
+       onSubmit={(e) => {
+        e.preventDefault();
+        reportSent({ orderId: order._id, note });
+       }}
+      >
+       {error && <Message variant='danger'>{errorMessage(error)}</Message>}
+       <Form.Group controlId='paymentSentNote'>
+        <Form.Label className='small'>Paid already? Add the reference (optional)</Form.Label>
+        <Form.Control
+         size='sm'
+         maxLength={300}
+         placeholder='e.g. M-Pesa code QX12AB34'
+         value={note}
+         onChange={(e) => setNote(e.target.value)}
+        />
+       </Form.Group>
+       <Button type='submit' variant='primary' className='w-100 mt-2' disabled={isLoading}>
+        I've sent the payment
+       </Button>
+      </Form>
+     )}
+    </li>
+   </ol>
+  </div>
+ );
+};
+
+// Pay another way: any other method the shop takes right now.
+const ChangePayment = ({ order }) => {
+ const { paymentMethods } = useStore();
+ const [open, setOpen] = useState(false);
+ const [change, { isLoading, error }] = useChangePaymentMethodMutation();
+ const others = Object.keys(METHOD_KEYS).filter(
+  (m) => m !== order.paymentMethod && paymentMethods?.[METHOD_KEYS[m]]
+ );
+ if (others.length === 0) return null;
+ if (!open)
+  return (
+   <Button variant='outline-secondary' size='sm' onClick={() => setOpen(true)}>
+    Change payment method
+   </Button>
+  );
+ return (
+  <div data-testid='change-payment'>
+   {error && <Message variant='danger'>{errorMessage(error)}</Message>}
+   <div className='d-flex gap-2 flex-wrap'>
+    {others.map((m) => (
+     <Button
+      key={m}
+      variant='outline-primary'
+      size='sm'
+      disabled={isLoading}
+      onClick={async () => {
+       try {
+        await change({ orderId: order._id, paymentMethod: m }).unwrap();
+        setOpen(false);
+       } catch {
+        // shown above
+       }
+      }}
+     >
+      Pay with {paymentLabel(m)}
+     </Button>
+    ))}
+    <Button variant='link' size='sm' onClick={() => setOpen(false)}>
+     Keep {paymentLabel(order.paymentMethod)}
     </Button>
-   )}
+   </div>
   </div>
  );
 };
@@ -146,8 +274,19 @@ const OrderScreen = () => {
        </p>
        {order.isPaid ? (
         <Message variant='success'>Paid on {new Date(order.paidAt).toLocaleString()}</Message>
+       ) : isManual && order.paymentReportedAt ? (
+        <Message variant='info'>Payment sent: waiting for the shop to confirm</Message>
+       ) : isManual ? (
+        <Message variant='warning'>Waiting for your payment</Message>
        ) : (
         <Message variant='danger'>Not Paid</Message>
+       )}
+       {!order.isPaid && isOwner && <ChangePayment order={order} />}
+       {!order.isPaid && userInfo?.isAdmin && order.paymentReportedAt && (
+        <p className='small mt-2'>
+         <strong>Buyer says paid:</strong> {new Date(order.paymentReportedAt).toLocaleString()}
+         {order.paymentReportNote ? ` (${order.paymentReportNote})` : ""}
+        </p>
        )}
        {order.isPaid && order.paymentResult?.receipt && (
         <p className='small'>
@@ -236,7 +375,7 @@ const OrderScreen = () => {
        )}
        {!order.isPaid && isManual && isOwner && (
         <ListGroup.Item>
-         <ManualInstructions order={order} />
+         <ManualInstructions order={order} currency={currency} />
         </ListGroup.Item>
        )}
        {!order.isPaid && isManual && userInfo?.isAdmin && (

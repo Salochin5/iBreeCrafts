@@ -99,6 +99,8 @@ const confirmPaid = async (order, request, { receipt, phone }) => {
     $set: {
      isPaid: true,
      paidAt: new Date(),
+     // A prompt paid after the buyer switched method still pays the order.
+     paymentMethod: "M-Pesa",
      paymentResult: {
       id: request.checkoutRequestId,
       method: "mpesa",
