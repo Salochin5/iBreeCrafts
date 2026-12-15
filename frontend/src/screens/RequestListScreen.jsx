@@ -72,7 +72,14 @@ const RequestListScreen = () => {
        <tr key={r._id}>
         <td>{r.createdAt.substring(0, 10)}</td>
         <td>{r.user?.name}</td>
-        <td>{siteOf(r.url)}</td>
+        <td>
+         {siteOf(r.url)}
+         {r.screenshots?.length > 0 && (
+          <span className='text-muted ms-1 text-nowrap' title='Screenshots of the choices'>
+           <i className='fas fa-camera'></i> {r.screenshots.length}
+          </span>
+         )}
+        </td>
         <td>{r.qty}</td>
         <td>
          {r.quote?.total != null ? (
@@ -94,7 +101,7 @@ const RequestListScreen = () => {
            className='ms-1'
            data-testid='draft-badge'
           >
-           {r.draft.unavailable ? "Can't get it" : "Draft ready"}
+           {r.draft.unavailable ? "Price by hand" : "Draft ready"}
           </Badge>
          )}
         </td>

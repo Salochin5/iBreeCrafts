@@ -1,3 +1,4 @@
+import path from "path";
 import asyncHandler from "express-async-handler";
 import ProductRequest from "../models/productRequestModel.js";
 import Order from "../models/orderModel.js";
@@ -8,6 +9,7 @@ import { sendToScout, scoutReady, scoutName } from "../utils/scout.js";
 import { emailConfig } from "../config/settings.js";
 import { emailOrderPlaced, emailRequestQuoted, emailRequestDeclined } from "../services/customerEmails.js";
 import { alert, badRequest, cleanAddress, isOwner, PAYMENT_METHODS } from "./orderController.js";
+import { removeFiles, screenshotDir } from "../middleware/requestScreenshots.js";
 
 const MAX_OPEN_PER_USER = 20;
 const MAX_QTY = 20;
@@ -68,11 +70,10 @@ const json = (request, user) => {
 
 const money = (amount, currency) => `${currency} ${Number(amount).toFixed(2)}`;
 
+const publicBase = (settings) => emailConfig().publicUrl || settings.allowedOrigins[0] || "";
+
 // Where Millie sends her draft back to.
-const draftUrl = (settings, id) => {
- const base = emailConfig().publicUrl || settings.allowedOrigins[0] || "";
- return `${base}/api/scout/requests/${id}/draft`;
-};
+const draftUrl = (settings, id) => `${publicBase(settings)}/api/scout/requests/${id}/draft`;
 
 /**
  * Tell Millie about a request straight away, and note whether she took the
@@ -89,6 +90,10 @@ const askScout = async (request, settings) => {
    details: request.details,
    qty: request.qty,
    createdAt: request.createdAt,
+   // The buyer's choices on the shop's page. Fetched with her key.
+   screenshots: (request.screenshots ?? []).map(
+    (_, i) => `${publicBase(settings)}/api/scout/requests/${request._id}/screenshots/${i}`
+   ),
   },
   shop: {
    name: settings.storeName,
@@ -118,6 +123,16 @@ const lineName = (request) => {
 // @route POST /api/requests
 // @access Private
 export const createRequest = asyncHandler(async (req, res) => {
+ try {
+  await saveNewRequest(req, res);
+ } catch (error) {
+  // Nothing was saved, so the screenshots that came with it go too.
+  await removeFiles(req.files);
+  throw error;
+ }
+});
+
+const saveNewRequest = async (req, res) => {
  const settings = await requireEnabled(res);
  const url = cleanUrl(res, req.body?.url);
  const details = typeof req.body?.details === "string" ? req.body.details.trim() : "";
@@ -131,15 +146,60 @@ export const createRequest = asyncHandler(async (req, res) => {
   badRequest(res, "You have many open requests. Wait for replies, or cancel some first.");
  }
 
- const request = await ProductRequest.create({ user: req.user._id, url, details, qty });
+ const screenshots = (req.files ?? []).map((f) => ({
+  storedName: f.filename,
+  mimeType: f.mimetype,
+  size: f.size,
+ }));
+ const request = await ProductRequest.create({
+  user: req.user._id,
+  url,
+  details,
+  qty,
+  ...(screenshots.length ? { screenshots } : {}),
+ });
  // Millie starts on it now, not in a nightly batch.
  askScout(request, settings).catch((error) => console.error(`Scout call failed: ${error.message}`));
+ const shots = screenshots.length;
  sendTelegram(
   `🔎 New product request from ${req.user.name}\n${qty} × ${url}` +
    (details ? `\n${details}` : "") +
+   (shots ? `\n📷 ${shots} screenshot${shots === 1 ? "" : "s"} of their choices` : "") +
    `\nRequest ${request._id}`
  ).catch(() => {});
  res.status(201).json(json(request, req.user));
+};
+
+const sendScreenshot = (request, req, res) => {
+ const n = Number(req.params.n);
+ const shot = Number.isInteger(n) ? request.screenshots?.[n] : null;
+ if (!shot) {
+  res.status(404);
+  throw new Error("Screenshot not found");
+ }
+ res.set({
+  "Content-Type": shot.mimeType,
+  "Content-Disposition": "inline",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "private, max-age=3600",
+ });
+ res.sendFile(path.join(path.resolve(screenshotDir()), path.basename(shot.storedName)));
+};
+
+// @desc One of a request's screenshots
+// @route GET /api/requests/:id/screenshots/:n
+// @access Private (owner or admin)
+export const getScreenshot = asyncHandler(async (req, res) => {
+ sendScreenshot(await loadRequest(req, res), req, res);
+});
+
+// @desc One of a request's screenshots, for Millie
+// @route GET /api/scout/requests/:id/screenshots/:n
+// @access Millie (SCOUT_API_KEY)
+export const scoutScreenshot = asyncHandler(async (req, res) => {
+ const request = await ProductRequest.findById(req.params.id);
+ if (!request) notFound(res);
+ sendScreenshot(request, req, res);
 });
 
 // @desc The caller's requests, newest first

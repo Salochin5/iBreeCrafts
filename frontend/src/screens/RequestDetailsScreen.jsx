@@ -310,6 +310,18 @@ const RequestDetailsScreen = () => {
         <span style={{ whiteSpace: "pre-wrap" }}>{request.details}</span>
        </ListGroup.Item>
       )}
+      {request.screenshots?.length > 0 && (
+       <ListGroup.Item>
+        <strong>Screenshots of the choices:</strong>
+        <div className='shot-previews mt-2' data-testid='request-screenshots'>
+         {request.screenshots.map((shot, i) => (
+          <a key={shot.url} href={shot.url} target='_blank' rel='noopener noreferrer' className='shot-preview'>
+           <img src={shot.url} alt={`Screenshot ${i + 1} of the buyer's choices`} loading='lazy' />
+          </a>
+         ))}
+        </div>
+       </ListGroup.Item>
+      )}
       <ListGroup.Item>
        <strong>Quantity: </strong>
        {request.qty}

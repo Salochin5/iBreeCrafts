@@ -104,6 +104,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
     url: r.url,
     details: r.details,
     qty: r.qty,
+    screenshots: r.screenshots?.length ?? 0,
     createdAt: r.createdAt,
     draft: r.draft?.draftedAt
      ? { total: r.draft.total ?? null, currency: r.draft.currency ?? null, unavailable: Boolean(r.draft.unavailable) }
