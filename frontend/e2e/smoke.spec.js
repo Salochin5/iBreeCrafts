@@ -629,3 +629,24 @@ test("Night mode: the button switches the look and the store remembers it", asyn
  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(251, 246, 238)");
  check();
 });
+
+test("The + on a product card adds to the cart and keeps the buyer on the page", async ({ page }) => {
+ const check = watch(page);
+ await page.goto("/");
+ const card = page.locator(".product-card").filter({ has: page.locator(".add-btn") }).first();
+ const name = (await card.locator(".card-title").innerText()).trim();
+ const plus = card.getByRole("button", { name: `Add ${name} to cart` });
+
+ await plus.click();
+ await expect(page).toHaveURL(/\/$/);
+ await expect(card.getByRole("status")).toContainText("Added to cart");
+ await expect(page.locator(".icon-btn .count:visible, .cart-pill .count:visible").first()).toHaveText("1");
+
+ // A second press adds one more; the cart link takes the buyer there when they're ready.
+ await plus.click();
+ await expect(page.locator(".icon-btn .count:visible, .cart-pill .count:visible").first()).toHaveText("2");
+ await card.getByRole("link", { name: "View cart" }).click();
+ await expect(page).toHaveURL(/\/cart$/);
+ await expect(page.getByRole("heading", { name: "Subtotal (2) items" })).toBeVisible();
+ check();
+});
