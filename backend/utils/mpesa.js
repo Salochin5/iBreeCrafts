@@ -103,6 +103,11 @@ export const stkPush = async ({ phone, amount, reference, description }) => {
 
 // Daraja answers a query on a payment still waiting for the PIN with this.
 const STILL_PROCESSING = "500.001.1001";
+// ...or, at times, with a normal answer whose result code means the same
+// ("The transaction is still under processing"). That is not a failure.
+const STILL_PROCESSING_RESULT = 4999;
+const stillProcessing = (resultCode, resultDesc) =>
+ resultCode === STILL_PROCESSING_RESULT || /under processing|being processed/i.test(resultDesc ?? "");
 
 /**
  * Ask Safaricom how an STK push ended.
@@ -121,7 +126,8 @@ export const stkQuery = async (checkoutRequestId) => {
    CheckoutRequestID: checkoutRequestId,
   });
  } catch (error) {
-  if (error.response?.data?.errorCode === STILL_PROCESSING) {
+  const failed = error.response?.data;
+  if (failed?.errorCode === STILL_PROCESSING || stillProcessing(null, failed?.errorMessage)) {
    return { state: "pending", resultCode: null, resultDesc: "Waiting for the PIN" };
   }
   throw error;
@@ -130,6 +136,9 @@ export const stkQuery = async (checkoutRequestId) => {
   return { state: "pending", resultCode: null, resultDesc: data.ResponseDescription ?? "" };
  }
  const resultCode = Number(data.ResultCode);
+ if (stillProcessing(resultCode, data.ResultDesc)) {
+  return { state: "pending", resultCode: null, resultDesc: "Waiting for the PIN" };
+ }
  return {
   state: resultCode === 0 ? "paid" : "failed",
   resultCode,

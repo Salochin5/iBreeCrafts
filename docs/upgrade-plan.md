@@ -250,6 +250,7 @@ Goal: a store that sells in Kenyan shillings and takes M-Pesa, first for Duka Ya
 ## Before taking real money
 - Sandbox first: create an app on developer.safaricom.co.ke, set `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`, keep the test shortcode and passkey from `.env.example`, set `MPESA_CALLBACK_URL` to the store's public https address and a random `MPESA_CALLBACK_SECRET`, then pay a test order from a sandbox number.
 - Going live needs a Paybill or Till from Safaricom and their production keys (`MPESA_ENV=production`).
+- When Safaricom answers a status check with "The transaction is still under processing" (result code 4999 in the sandbox), the prompt stays waiting. It used to be shown as failed.
 
 # E3b: Request a product (branch `e3b-requests`)
 
