@@ -16,3 +16,9 @@ export const orderCharge = (order, fallbackCurrency) => ({
  currency: order.chargeCurrency ?? order.currency ?? fallbackCurrency,
  amount: order.chargeTotal ?? order.totalPrice,
 });
+
+/** "KES 22,300.00": two decimals and a comma for thousands, for emails and messages. */
+export const formatMoney = (amount, currency) => {
+ const shown = Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+ return currency ? `${currency} ${shown}` : shown;
+};

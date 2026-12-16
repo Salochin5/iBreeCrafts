@@ -35,7 +35,8 @@ window.paypal = {
 `;
 
 const ORIGIN = "http://localhost:5055";
-const money = (n, currency = "AED") => `${currency} ${n.toFixed(2)}`;
+const money = (n, currency = "AED") =>
+ `${currency} ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Fails the test on any console error or failed request (checked at the end).
 const watch = (page) => {
@@ -486,7 +487,7 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
   await page.getByLabel("Price per item, landed (KES)").fill("4500");
   await page.getByLabel("Delivery to the buyer (KES)").fill("300");
   await page.getByLabel("Note for the buyer").fill("Arrives in about 2 weeks");
-  await expect(page.getByText("Buyer pays: KES 9300.00")).toBeVisible();
+  await expect(page.getByText("Buyer pays: KES 9,300.00")).toBeVisible();
   await shot("19-request-admin-price");
   await page.getByRole("button", { name: "Send price" }).click();
   await expect(page.getByTestId("request-status")).toHaveText("Price ready");
@@ -511,7 +512,7 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
   await expect(page.getByRole("link", { name: /Request from amazon\.com: Black, size 42/ })).toBeVisible();
   const pay = page.getByTestId("mpesa-checkout");
   await pay.getByLabel("Safaricom number").fill("0712345678");
-  await pay.getByRole("button", { name: "Pay KES 9300.00" }).click();
+  await pay.getByRole("button", { name: "Pay KES 9,300.00" }).click();
   await expect(page.getByText(/^Paid on/)).toBeVisible({ timeout: 15000 });
   await shot("21-request-order-paid");
   const orderUrl = page.url();

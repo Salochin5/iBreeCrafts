@@ -144,7 +144,7 @@ describe("Order emails", () => {
   assert.match(placed.body.text, /^Hi Alice,/);
   assert.match(placed.body.text, /Message us on WhatsApp/, "manual orders say how to pay");
   assert.match(placed.body.text, /Delivery to Nairobi takes 1 to 2 days/);
-  assert.match(placed.body.text, /Total: KES 5200\.00/);
+  assert.match(placed.body.text, /Total: KES 5,200\.00/);
   assert.ok(placed.body.text.includes(`https://dukayamajuu.test/order/${id}`));
   assert.ok(placed.body.html.includes("Kettle &lt;b&gt;Pro&lt;/b&gt;"), "names are escaped in HTML");
   assert.ok(!placed.body.html.includes("<b>Pro</b>"));
@@ -154,7 +154,7 @@ describe("Order emails", () => {
   assert.equal(paid.status, 200, JSON.stringify(paid.body));
   const [receipt] = await waitFor(1);
   assert.equal(receipt.body.subject, "Payment received for your Duka Ya Majuu order");
-  assert.match(receipt.body.text, /We've received KES 5200\.00 by WhatsApp or bank transfer/);
+  assert.match(receipt.body.text, /We've received KES 5,200\.00 by WhatsApp or bank transfer/);
 
   sent.length = 0;
   const moved = await api()
@@ -228,7 +228,7 @@ describe("Request emails", () => {
   const [priced] = await waitFor(1);
   assert.equal(priced.body.subject, "Your price from Duka Ya Majuu is ready");
   assert.match(priced.body.text, /from amazon\.com \(Size 42\)/);
-  assert.match(priced.body.text, /Total: KES 10200\.00/);
+  assert.match(priced.body.text, /Total: KES 10,200\.00/);
   assert.match(priced.body.text, /About 2 weeks/);
   assert.ok(priced.body.text.includes(`https://dukayamajuu.test/request/${shoes._id}`));
 

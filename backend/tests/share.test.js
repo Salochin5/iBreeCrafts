@@ -110,6 +110,21 @@ describe("link previews", () => {
  });
 });
 
+describe("a new frontend build", () => {
+ test("shows without restarting the store", async () => {
+  const file = path.join(dir, "index.html");
+  const first = (await request(page).get("/")).text;
+  assert.ok(first.includes('<div id="root"></div>'));
+  // A rebuild swaps the page for one that loads new scripts.
+  await fs.writeFile(file, INDEX.replace("</head>", ' <script src="/assets/index-new.js"></script>\n </head>'));
+  const later = new Date(Date.now() + 5000);
+  await fs.utimes(file, later, later);
+  const second = (await request(page).get("/")).text;
+  assert.ok(second.includes("/assets/index-new.js"), "serves the rebuilt page");
+  await fs.writeFile(file, INDEX);
+ });
+});
+
 describe("search engines", () => {
  test("the sitemap lists the home page, help pages and published products only", async () => {
   const res = await request(app).get("/sitemap.xml");

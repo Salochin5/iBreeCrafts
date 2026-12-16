@@ -3,7 +3,7 @@ import asyncHandler from "express-async-handler";
 import ProductRequest from "../models/productRequestModel.js";
 import Order from "../models/orderModel.js";
 import { getStoreSettings, publicStoreSettings } from "../services/storeSettings.js";
-import { toCents, fromCents, convertCents } from "../utils/money.js";
+import { toCents, fromCents, convertCents, formatMoney as money } from "../utils/money.js";
 import { alertNewOrder, sendTelegram } from "../utils/telegram.js";
 import { sendToScout, scoutReady, scoutName } from "../utils/scout.js";
 import { emailConfig } from "../config/settings.js";
@@ -68,7 +68,6 @@ const json = (request, user) => {
  return out;
 };
 
-const money = (amount, currency) => `${currency} ${Number(amount).toFixed(2)}`;
 
 const publicBase = (settings) => emailConfig().publicUrl || settings.allowedOrigins[0] || "";
 
