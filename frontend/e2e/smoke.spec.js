@@ -461,11 +461,18 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
   await page.getByLabel("Link to the product").fill("https://www.amazon.com/dp/B0E2ETEST");
   await page.getByLabel("Size, colour, model or anything else").fill("Black, size 42");
   await page.getByLabel("How many").fill("2");
+  // A screenshot of the choices on the shop's page.
+  const shotFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public/images/phone.jpg");
+  await page.getByLabel("Screenshots of your choices (optional)").setInputFiles(shotFile);
+  await expect(page.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
   await shot("18-request-form");
   await page.getByRole("button", { name: "Ask for a price" }).click();
   await expect(page).toHaveURL(/\/request\/[0-9a-f]{24}$/);
   const requestUrl = page.url();
   await expect(page.getByTestId("request-status")).toHaveText("Waiting for a price");
+  const buyerShot = page.getByTestId("request-screenshots").locator("img");
+  await expect(buyerShot).toHaveCount(1);
+  await expect.poll(() => buyerShot.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   await logout(page, "John Doe");
 
   // ---- The shop prices it ----
@@ -475,6 +482,7 @@ test("Request a product from abroad: buyer asks, shop prices it, buyer orders an
   await page.getByRole("link", { name: "Requests", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/requests$/);
   await page.getByRole("row", { name: /amazon\.com/ }).getByText("PRICE IT").first().click();
+  await expect(page.getByTestId("request-screenshots").locator("img")).toHaveCount(1);
   await page.getByLabel("Price per item, landed (KES)").fill("4500");
   await page.getByLabel("Delivery to the buyer (KES)").fill("300");
   await page.getByLabel("Note for the buyer").fill("Arrives in about 2 weeks");

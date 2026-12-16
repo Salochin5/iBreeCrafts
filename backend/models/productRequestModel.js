@@ -11,6 +11,17 @@ const productRequestSchema = new mongoose.Schema(
   // Size, colour, model: whatever the buyer wants us to know.
   details: { type: String, default: "" },
   qty: { type: Number, required: true, default: 1 },
+  // Screenshots of the buyer's choices on the shop's page (colour, size...).
+  // Kept in the private folder; only the buyer, the shop and Millie see them.
+  screenshots: {
+   type: [
+    new mongoose.Schema(
+     { storedName: { type: String, required: true }, mimeType: String, size: Number },
+     { _id: false }
+    ),
+   ],
+   default: undefined,
+  },
   status: { type: String, enum: REQUEST_STATUSES, default: "requested" },
   // The shop's price, all in: item price per piece plus delivery to Kenya.
   quote: {
@@ -48,7 +59,23 @@ const productRequestSchema = new mongoose.Schema(
   declineReason: { type: String },
   order: { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
  },
- { timestamps: true }
+ {
+  timestamps: true,
+  toJSON: {
+   transform(doc, ret) {
+    // The browser gets a link to each picture, never where it is kept.
+    if (ret.screenshots?.length) {
+     ret.screenshots = ret.screenshots.map((s, i) => ({
+      url: `/api/requests/${ret._id}/screenshots/${i}`,
+      size: s.size,
+     }));
+    } else {
+     delete ret.screenshots;
+    }
+    return ret;
+   },
+  },
+ }
 );
 
 productRequestSchema.index({ user: 1, createdAt: -1 });

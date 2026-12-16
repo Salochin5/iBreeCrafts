@@ -10,7 +10,7 @@ import { protect } from "./middleware/authMiddleware.js";
 import { getStoreSettings } from "./services/storeSettings.js";
 import { downloadFile } from "./controllers/orderController.js";
 import { mpesaCallback } from "./controllers/mpesaController.js";
-import { saveDraft } from "./controllers/requestController.js";
+import { saveDraft, scoutScreenshot } from "./controllers/requestController.js";
 import { scoutAuth } from "./utils/scout.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 
@@ -40,7 +40,7 @@ const createApp = () => {
      scriptSrc: ["'self'", ...PAYPAL],
      styleSrc: ["'self'", "'unsafe-inline'"],
      fontSrc: ["'self'", "data:"],
-     imgSrc: ["'self'", "data:", ...PAYPAL],
+     imgSrc: ["'self'", "data:", "blob:", ...PAYPAL],
      connectSrc: ["'self'", ...PAYPAL],
      frameSrc: ["'self'", ...PAYPAL],
     },
@@ -61,6 +61,7 @@ const createApp = () => {
  // Millie, the scout agent, sends draft prices here (server to server, no
  // Origin). Her key (SCOUT_API_KEY) guards it.
  app.put("/api/scout/requests/:id/draft", scoutAuth, saveDraft);
+ app.get("/api/scout/requests/:id/screenshots/:n", scoutAuth, scoutScreenshot);
 
  // Anything that changes something must come from an allowed origin.
  app.use("/api", originCheck);

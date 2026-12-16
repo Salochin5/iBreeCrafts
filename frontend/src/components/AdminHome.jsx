@@ -201,7 +201,14 @@ const AdminHome = () => {
           <b>{siteOf(r.url)}</b>
           <small>
            {r.qty > 1 ? `${r.qty} × ` : ""}
-           {r.details ? r.details.slice(0, 60) : "No details"} · {ago(r.createdAt)}
+           {r.details ? r.details.slice(0, 60) : "No details"}
+           {r.screenshots > 0 && (
+            <>
+             {" "}
+             · <i className='fas fa-camera'></i> {r.screenshots}
+            </>
+           )}{" "}
+           · {ago(r.createdAt)}
           </small>
          </div>
          {r.draft ? (
