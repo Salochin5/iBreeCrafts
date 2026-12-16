@@ -92,6 +92,10 @@ const RegisterScreen = () => {
     <Button type='submit' variant='primary' size='lg' className='w-100 mt-3' disabled={isLoading}>
      Register
     </Button>
+    <p className='form-note mt-2 mb-0'>
+     By registering you agree to our <Link to='/info/terms'>Terms of sale</Link> and{" "}
+     <Link to='/info/privacy'>Privacy</Link> notice.
+    </p>
    </Form>
 
    <Row className='py-3'>

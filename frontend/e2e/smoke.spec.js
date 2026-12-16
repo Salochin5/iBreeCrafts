@@ -932,3 +932,39 @@ test("Sorting, filters, similar items and suggestions while typing", async ({ pa
  await expect(page).toHaveURL(/\/search\/logitech$/);
  check();
 });
+
+test("Help pages: the footer opens how it works, delivery, returns, terms and privacy", async ({ page }, testInfo) => {
+ const check = watch(page);
+ const width = testInfo.project.use.viewport.width;
+ await page.goto("/");
+ const help = page.locator(".site-footer");
+ await help.getByRole("link", { name: "How it works" }).click();
+ await expect(page).toHaveURL(/\/info\/how-it-works$/);
+ await expect(page.getByTestId("info-page").getByRole("heading", { level: 1 })).toHaveText("How it works");
+ await page.screenshot({ path: path.join(SCREENS, `${width}-31-help-how-it-works.png`), fullPage: true });
+
+ // Each page is one tap away from the others.
+ const pages = [
+  ["Delivery", /\/info\/delivery$/],
+  ["Returns and refunds", /\/info\/returns$/],
+  ["Terms of sale", /\/info\/terms$/],
+  ["Privacy", /\/info\/privacy$/],
+ ];
+ for (const [name, url] of pages) {
+  await page.locator(".info-nav").getByRole("link", { name }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByTestId("info-page").getByRole("heading", { level: 1 })).toHaveText(name);
+ }
+ await expect(page).toHaveTitle(/^Privacy \| /);
+ await page.screenshot({ path: path.join(SCREENS, `${width}-31-help-privacy.png`), fullPage: true });
+
+ // The register form points to the terms.
+ await page.goto("/register");
+ await page.locator(".form-note").getByRole("link", { name: "Terms of sale" }).click();
+ await expect(page).toHaveURL(/\/info\/terms$/);
+
+ // An unknown page says so instead of showing a blank screen.
+ await page.goto("/info/nothing-here");
+ await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+ check();
+});
