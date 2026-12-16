@@ -6,6 +6,7 @@ import Loader from "../components/Loader";
 import Paginate from "../components/Paginate";
 import Meta from "../components/Meta";
 import ListTools from "../components/ListTools";
+import AdminHome from "../components/AdminHome";
 import { readFilters, filtersQuery } from "../utils/listFilters";
 import useStore from "../hooks/useStore";
 import useMoney from "../hooks/useMoney";
@@ -14,6 +15,7 @@ import {
  useGetTopProductsQuery,
  useGetCategoriesQuery,
 } from "../slices/productsApi";
+import { useGetSessionQuery } from "../slices/usersApi";
 import { errorMessage } from "../utils/format";
 
 const PAY_NAMES = { mpesa: "M-Pesa", paypal: "PayPal or card", manual: "bank transfer" };
@@ -226,13 +228,15 @@ const HomeScreen = () => {
  const { productRequests } = useStore();
  const filters = readFilters(params);
  const narrowed = Boolean(filters.minPrice || filters.maxPrice || filters.inStock);
- const { data, isLoading, isFetching, error } = useGetProductsQuery({
-  keyword,
-  category,
-  pageNumber,
-  ...filters,
- });
+ const { data: userInfo } = useGetSessionQuery();
  const front = !keyword && !category && Number(pageNumber) === 1;
+ // Admins aren't shopping: their front page is the dashboard. Any filter, or
+ // ?shop=1, shows the shop as a buyer sees it.
+ const dashboard = front && Boolean(userInfo?.isAdmin) && params.size === 0;
+ const { data, isLoading, isFetching, error } = useGetProductsQuery(
+  { keyword, category, pageNumber, ...filters },
+  { skip: dashboard }
+ );
  const title = category
   ? category
   : keyword
@@ -246,6 +250,8 @@ const HomeScreen = () => {
   : keyword
   ? `/search/${encodeURIComponent(keyword)}`
   : "/";
+
+ if (dashboard) return <AdminHome />;
 
  return (
   <>

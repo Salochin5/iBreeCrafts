@@ -89,6 +89,9 @@ const Header = () => {
        )}
        {userInfo && userInfo.isAdmin && (
         <NavDropdown title='Admin' id='adminmenu' align='end'>
+         <NavDropdown.Item as={Link} to='/'>
+          Dashboard
+         </NavDropdown.Item>
          <NavDropdown.Item as={Link} to='/admin/userlist'>
           Users
          </NavDropdown.Item>

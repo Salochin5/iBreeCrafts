@@ -19,6 +19,7 @@ import userRoutes from "./routes/userRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import requestRoutes from "./routes/requestRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 
 const PAYPAL = ["https://*.paypal.com", "https://*.paypalobjects.com"];
 
@@ -70,6 +71,7 @@ const createApp = () => {
  app.use("/api/upload", uploadRoutes);
  app.use("/api/requests", requestRoutes);
  app.use("/api/settings", settingsRoutes);
+ app.use("/api/dashboard", dashboardRoutes);
  app.get("/api/downloads/:token", protect, downloadFile);
 
  // Public: the client ID is meant for the browser. The secret never leaves the server.
