@@ -1042,6 +1042,9 @@ test("The logo shows in the header and the footer, even before the settings load
   await expect(headerLogo).toHaveAttribute("src", logoUrl);
   release();
 
+  // The home page names the store above its headline, logo or not.
+  await expect(page.getByTestId("hero-name")).toContainText("Demo Store");
+
   const footerLogo = page.locator("footer img.logo");
   await expect(footerLogo).toBeVisible();
   await expect(footerLogo).toHaveAttribute("alt", "Demo Store");

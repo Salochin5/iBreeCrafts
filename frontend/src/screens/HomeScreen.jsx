@@ -31,7 +31,7 @@ const payList = (methods) => {
 
 // The big opening block: the store's headline and its top-rated product.
 const Hero = () => {
- const { hero, tagline, productRequests, paymentMethods } = useStore();
+ const { storeName, hero, tagline, productRequests, paymentMethods } = useStore();
  const { browsePrice } = useMoney();
  const { data: top } = useGetTopProductsQuery();
  const pick = top?.[0];
@@ -40,11 +40,17 @@ const Hero = () => {
  const highlight = hero?.title ? hero?.highlight : hero?.highlight || "Delivered to your door.";
  const text =
   hero?.text || "Genuine products at fair prices, with delivery you can follow every step of the way.";
+ const shortTagline = tagline && tagline.length <= 70 ? tagline : "";
 
  return (
   <section className='hero'>
    <div className='hero-text'>
-    {tagline && tagline.length <= 70 && <span className='eyebrow'>{tagline}</span>}
+    {/* The store's name, with a short tagline after it when there is one. */}
+    {(storeName || shortTagline) && (
+     <span className='eyebrow' data-testid='hero-name'>
+      {[storeName, shortTagline].filter(Boolean).join(" · ")}
+     </span>
+    )}
     <h1>
      {title}
      {highlight && (
