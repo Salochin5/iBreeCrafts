@@ -243,6 +243,11 @@ describe("KES store settings", () => {
   const ok = await put({ paymentMethods: { paypal: true, manual: true, mpesa: true }, exchangeRate: 129.5 });
   assert.equal(ok.status, 200, ok.body.message);
   assert.equal(ok.body.mpesaConfigured, true);
+  // The business that runs the shop is saved and shown to visitors.
+  const named = await put({ businessName: "Offeet Innovations" });
+  assert.equal(named.status, 200, named.body.message);
+  assert.equal((await api().get("/api/settings")).body.businessName, "Offeet Innovations");
+  assert.equal((await put({ businessName: "x".repeat(101) })).status, 400);
   // Back to M-Pesa and manual only.
   const back = await put({ paymentMethods: { paypal: false, manual: true, mpesa: true }, exchangeRate: null });
   assert.equal(back.status, 200, back.body.message);

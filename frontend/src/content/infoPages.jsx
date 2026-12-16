@@ -183,7 +183,11 @@ export const INFO_PAGES = {
   description: "The terms that apply when you buy from us.",
   render: (s) => (
    <>
-    <p className='lead'>These terms apply to every order you place with {s.storeName || "us"}.</p>
+    <p className='lead'>
+     {s.businessName
+      ? `${capName(s)} is run by ${s.businessName}. These terms apply to every order you place with us.`
+      : `These terms apply to every order you place with ${s.storeName || "us"}.`}
+    </p>
     <h2>Prices</h2>
     <p>
      Prices are in {s.displayCurrency || "the currency shown"}. Other currencies you switch to while
@@ -231,6 +235,14 @@ export const INFO_PAGES = {
     <p className='lead'>
      We collect only what we need to sell to you and deliver your orders, and we never sell it.
     </p>
+    {s.businessName && (
+     <>
+      <h2>Who we are</h2>
+      <p>
+       {capName(s)} is run by {s.businessName}, which is responsible for the data you give us here.
+      </p>
+     </>
+    )}
     <h2>What we collect</h2>
     <ul>
      <li>Your name, email address and password (stored scrambled, never readable).</li>

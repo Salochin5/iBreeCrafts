@@ -134,6 +134,15 @@ const SettingsForm = ({ settings }) => {
      <Text id='storeName' label='Store name' value={s.storeName} onChange={set("storeName")} required />
      <Text id='tagline' label='Tagline' value={s.tagline} onChange={set("tagline")} hint='Used as the page description.' />
      <Text
+      id='businessName'
+      label='Run by (registered business)'
+      value={s.businessName ?? ""}
+      onChange={set("businessName")}
+      placeholder='Offeet Innovations'
+      maxLength={100}
+      hint='Optional. Named on the Terms and Privacy pages as who runs the shop.'
+     />
+     <Text
       id='heroTitle'
       label='Home headline'
       value={s.hero?.title ?? ""}
