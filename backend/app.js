@@ -12,6 +12,7 @@ import { downloadFile } from "./controllers/orderController.js";
 import { mpesaCallback } from "./controllers/mpesaController.js";
 import { saveDraft, scoutScreenshot } from "./controllers/requestController.js";
 import { scoutAuth } from "./utils/scout.js";
+import { sharePageHandler, sitemapHandler, robotsHandler } from "./services/sharePreview.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 
 import productRoutes from "./routes/productRoutes.js";
@@ -92,11 +93,19 @@ const createApp = () => {
  const root = path.resolve();
  app.use("/uploads", express.static(path.resolve(root, uploadDir())));
 
+ // For search engines: every product, and what not to crawl.
+ app.get("/sitemap.xml", sitemapHandler(getStoreSettings));
+ app.get("/robots.txt", robotsHandler(getStoreSettings));
+
  if (process.env.NODE_ENV === "production") {
-  app.use(express.static(path.join(root, "frontend", "build")));
+  const build = path.join(root, "frontend", "build");
+  // index: false so the home page, too, goes through the handler below.
+  app.use(express.static(build, { index: false }));
+  // Every shop page is index.html with its link preview (photo, name, price).
+  const sharePage = sharePageHandler(path.join(build, "index.html"), getStoreSettings);
   app.get("/{*splat}", (req, res, next) => {
    if (req.path.startsWith("/api/")) return next();
-   res.sendFile(path.resolve(root, "frontend", "build", "index.html"));
+   return sharePage(req, res, next);
   });
  } else {
   app.get("/", (req, res) => {
