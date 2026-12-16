@@ -29,6 +29,11 @@ export const productsApi = apiSlice.injectEndpoints({
    }),
    providesTags: [LIST],
   }),
+  // [{ name, count }], most products first.
+  getBrands: builder.query({
+   query: () => "/api/products/brands",
+   providesTags: [LIST],
+  }),
   // [{ name, count, image }], most products first.
   getCategories: builder.query({
    query: () => "/api/products/categories",
@@ -102,6 +107,7 @@ export const {
  useGetProductsQuery,
  useGetTopProductsQuery,
  useGetCategoriesQuery,
+ useGetBrandsQuery,
  useGetSimilarProductsQuery,
  useSuggestProductsQuery,
  useGetProductDetailsQuery,

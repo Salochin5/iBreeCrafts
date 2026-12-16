@@ -107,6 +107,11 @@ test("shop smoke: home, product, cart, shipping, place order, admin", async ({
  // The opening block: headline and the top-rated product.
  await expect(page.locator(".hero h1")).toBeVisible();
  await expect(page.locator(".hero-pic img")).toBeVisible();
+ // The store's name above the headline, and its brands under the buttons.
+ await expect(page.getByTestId("hero-name")).toContainText("Demo Store");
+ const brandRow = page.getByTestId("hero-brands");
+ await expect(brandRow.locator(".brand-pill")).toHaveCount(6);
+ await expect(brandRow.getByRole("link", { name: "Apple" })).toHaveAttribute("href", "/search/Apple");
  await page.waitForLoadState("networkidle");
  await shot("1-home");
 

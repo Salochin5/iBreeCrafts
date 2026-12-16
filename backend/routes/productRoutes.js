@@ -8,6 +8,7 @@ import {
  updateProduct,
  createProductReview,
  getTopProducts,
+ getBrands,
  getCategories,
  getSimilarProducts,
  suggestProducts,
@@ -18,6 +19,7 @@ router.route("/").get(optionalAuth, getProducts).post(protect, admin, createProd
 router.route("/:id/reviews").post(protect, createProductReview);
 router.get("/top", getTopProducts);
 router.get("/categories", getCategories);
+router.get("/brands", getBrands);
 router.get("/suggest", suggestProducts);
 router.get("/:id/similar", optionalAuth, getSimilarProducts);
 router

@@ -71,6 +71,18 @@ describe("search", () => {
  });
 });
 
+describe("brands", () => {
+ test("lists published brands, most products first, without the sample brand", async () => {
+  const res = await request(app).get("/api/products/brands");
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, [
+   { name: "Samsung", count: 2 },
+   { name: "Nivea", count: 1 },
+   { name: "Ramtons", count: 1 },
+  ]);
+ });
+});
+
 describe("categories", () => {
  test("lists published categories with a count and the best-rated product's picture", async () => {
   const res = await request(app).get("/api/products/categories");

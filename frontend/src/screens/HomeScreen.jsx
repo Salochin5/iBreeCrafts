@@ -14,6 +14,7 @@ import {
  useGetProductsQuery,
  useGetTopProductsQuery,
  useGetCategoriesQuery,
+ useGetBrandsQuery,
 } from "../slices/productsApi";
 import { useGetSessionQuery } from "../slices/usersApi";
 import { errorMessage } from "../utils/format";
@@ -31,9 +32,10 @@ const payList = (methods) => {
 
 // The big opening block: the store's headline and its top-rated product.
 const Hero = () => {
- const { storeName, hero, tagline, productRequests, paymentMethods } = useStore();
+ const { storeName, hero, tagline, productRequests, paymentMethods, displayCurrency } = useStore();
  const { browsePrice } = useMoney();
  const { data: top } = useGetTopProductsQuery();
+ const { data: brands = [] } = useGetBrandsQuery();
  const pick = top?.[0];
  // A custom headline shows as written; with none, the built-in two lines.
  const title = hero?.title || "Shop the world.";
@@ -41,15 +43,34 @@ const Hero = () => {
  const text =
   hero?.text || "Genuine products at fair prices, with delivery you can follow every step of the way.";
  const shortTagline = tagline && tagline.length <= 70 ? tagline : "";
+ const words = (storeName || "").trim().split(/\s+/);
+ const nameTail = words.at(-1) ?? "";
+ const nameHead = words.slice(0, -1).join(" ");
+ // A short tagline, or what a buyer most wants to know: how they pay.
+ const subline =
+  shortTagline ||
+  [displayCurrency && `Prices in ${displayCurrency}`, paymentMethods?.mpesa && "Pay with M-Pesa"]
+   .filter(Boolean)
+   .join(" · ");
 
  return (
   <section className='hero'>
    <div className='hero-text'>
-    {/* The store's name, with a short tagline after it when there is one. */}
-    {(storeName || shortTagline) && (
-     <span className='eyebrow' data-testid='hero-name'>
-      {[storeName, shortTagline].filter(Boolean).join(" · ")}
-     </span>
+    {/* The store's name as a small lockup, its last word in the accent. */}
+    {storeName && (
+     <div className='hero-brand' data-testid='hero-name'>
+      <span className='hero-brand-mark' aria-hidden='true'>
+       <i className='fas fa-globe-africa'></i>
+      </span>
+      <span className='hero-brand-text'>
+       <span className='hero-brand-name'>
+        {nameHead}
+        {nameHead && " "}
+        <em>{nameTail}</em>
+       </span>
+       {subline && <small>{subline}</small>}
+      </span>
+     </div>
     )}
     <h1>
      {title}
@@ -71,6 +92,18 @@ const Hero = () => {
       </Link>
      )}
     </div>
+    {brands.length >= 2 && (
+     <div className='hero-brands' data-testid='hero-brands'>
+      <small>Brands in the shop</small>
+      <div className='hero-brand-list'>
+       {brands.slice(0, 6).map((b) => (
+        <Link key={b.name} to={`/search/${encodeURIComponent(b.name)}`} className='brand-pill'>
+         {b.name}
+        </Link>
+       ))}
+      </div>
+     </div>
+    )}
    </div>
    <div className='hero-pic'>
     {pick && (

@@ -356,7 +356,22 @@ const getCategories = asyncHandler(async (req, res) => {
  res.json(categories.map(({ _id, count, image }) => ({ name: _id, count, image })));
 });
 
+// @desc The brands the shop carries, most products first, for the home page.
+// @route GET /api/products/brands
+// @access Public
+const getBrands = asyncHandler(async (req, res) => {
+ const brands = await Product.aggregate([
+  { $match: { ...PUBLISHED, brand: { $type: "string", $nin: ["", "Sample brand"] } } },
+  { $group: { _id: { $trim: { input: "$brand" } }, count: { $sum: 1 } } },
+  { $match: { _id: { $ne: "" } } },
+  { $sort: { count: -1, _id: 1 } },
+  { $limit: 8 },
+ ]);
+ res.json(brands.map(({ _id, count }) => ({ name: _id, count })));
+});
+
 export {
+ getBrands,
  getCategories,
  getSimilarProducts,
  suggestProducts,
