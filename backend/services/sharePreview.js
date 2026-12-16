@@ -114,10 +114,18 @@ const productFor = async (path) => {
 
 /** Express handler for every shop page in production: index.html with its preview. */
 export const sharePageHandler = (indexFile, getSettings) => {
+ // Kept in memory, but read again when the file changes, so a new frontend
+ // build shows without restarting the store (the old page would point at
+ // scripts the build has deleted, and the shop would show blank).
  let cached = null;
+ let stamp = null;
  return async (req, res, next) => {
   try {
-   cached ??= await fs.readFile(indexFile, "utf8");
+   const { mtimeMs, size } = await fs.stat(indexFile);
+   if (cached == null || stamp !== `${mtimeMs}:${size}`) {
+    cached = await fs.readFile(indexFile, "utf8");
+    stamp = `${mtimeMs}:${size}`;
+   }
    const settings = await getSettings();
    const tags = previewTags({
     settings,

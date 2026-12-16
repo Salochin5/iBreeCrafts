@@ -175,7 +175,7 @@ describe("Millie's draft", () => {
    }
   );
   await settle();
-  assert.match(telegram.join("\n"), /Millie priced a request[\s\S]*USD 25\.00 per item, 0\.8 kg[\s\S]*KES 3562\.00 per item \+ KES 1600\.00 delivery = KES 8724\.00/);
+  assert.match(telegram.join("\n"), /Millie priced a request[\s\S]*USD 25\.00 per item, 0\.8 kg[\s\S]*KES 3,562\.00 per item \+ KES 1,600\.00 delivery = KES 8,724\.00/);
 
   // Still waiting: the buyer sees no price and no draft until the shop sends one.
   const mine = await api().get(`/api/requests/${body._id}`).set(auth(aliceToken));

@@ -1,7 +1,7 @@
 import axios from "axios";
 import { telegramConfig } from "../config/settings.js";
+import { formatMoney as money } from "./money.js";
 
-const money = (amount, currency) => `${currency} ${Number(amount).toFixed(2)}`;
 
 const describe = (order) => {
  const lines = order.orderItems.map((i) => `• ${i.qty} × ${i.name}`).join("\n");

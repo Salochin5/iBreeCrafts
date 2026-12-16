@@ -1,8 +1,12 @@
 // Display only: every amount shown comes from the server already worked out.
+// Always two decimals with a comma for thousands: "KES 22,300.00".
 export const formatPrice = (amount, currency = "") =>
  amount == null || Number.isNaN(Number(amount))
   ? ""
-  : `${currency ? `${currency} ` : ""}${Number(amount).toFixed(2)}`;
+  : `${currency ? `${currency} ` : ""}${Number(amount).toLocaleString("en-US", {
+     minimumFractionDigits: 2,
+     maximumFractionDigits: 2,
+    })}`;
 
 export const PAYMENT_LABELS = {
  PayPal: "PayPal or card",

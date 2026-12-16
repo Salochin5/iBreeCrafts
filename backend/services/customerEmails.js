@@ -5,6 +5,7 @@ import ProductRequest from "../models/productRequestModel.js";
 import { emailConfig } from "../config/settings.js";
 import { getStoreSettings } from "./storeSettings.js";
 import { emailReady, sendEmail } from "../utils/email.js";
+import { formatMoney as money } from "../utils/money.js";
 
 const STATUS_TEXT = {
  processing: "being prepared",
@@ -21,7 +22,6 @@ const METHOD_TEXT = {
 
 const esc = (value) =>
  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const money = (amount, currency) => `${currency ? `${currency} ` : ""}${Number(amount).toFixed(2)}`;
 const day = (value) =>
  new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" });
 const days = ({ minDays, maxDays }) => (minDays === maxDays ? `${minDays}` : `${minDays} to ${maxDays}`);
