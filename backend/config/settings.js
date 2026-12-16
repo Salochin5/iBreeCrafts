@@ -166,6 +166,9 @@ export const envStoreSettings = () => {
  return {
   storeName: env("STORE_NAME", "My Store"),
   tagline: env("STORE_TAGLINE", ""),
+  // The registered business that runs the shop, named on the Terms and
+  // Privacy pages (e.g. "Offeet Innovations"). Empty leaves it out.
+  businessName: env("STORE_BUSINESS_NAME", ""),
   logoUrl: env("STORE_LOGO_URL", ""),
   // The home page's big headline. Empty means the shop's built-in wording.
   hero: {
@@ -372,6 +375,7 @@ export const validateStoreSettings = (s) => {
  return {
   storeName: text(s.storeName, "Store name", 60, { required: true }),
   tagline: text(s.tagline, "Tagline", 200),
+  businessName: text(s.businessName, "Business name", 100),
   logoUrl,
   hero: {
    title: text(s.hero?.title, "Headline", 80),

@@ -963,6 +963,23 @@ test("Help pages: the footer opens how it works, delivery, returns, terms and pr
  await page.locator(".form-note").getByRole("link", { name: "Terms of sale" }).click();
  await expect(page).toHaveURL(/\/info\/terms$/);
 
+ // With the business that runs the shop set, Terms and Privacy name it.
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const named = await admin.put("/api/settings/admin", { headers, data: { businessName: "Offeet Innovations" } });
+ expect(named.status(), await named.text()).toBe(200);
+ try {
+  await page.goto("/info/terms");
+  await expect(page.locator(".info-page .lead")).toContainText("is run by Offeet Innovations");
+  await page.goto("/info/privacy");
+  await expect(page.getByRole("heading", { name: "Who we are" })).toBeVisible();
+  await expect(page.getByTestId("info-page")).toContainText("is run by Offeet Innovations");
+ } finally {
+  await admin.put("/api/settings/admin", { headers, data: { businessName: "" } });
+  await admin.post("/api/users/logout", { headers });
+ }
+
  // An unknown page says so instead of showing a blank screen.
  await page.goto("/info/nothing-here");
  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
