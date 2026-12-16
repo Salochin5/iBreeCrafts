@@ -103,7 +103,7 @@ const Trust = () => {
   [
    "fas fa-truck",
    "Tracked delivery",
-   deliveryZones?.length > 0 ? `To ${deliveryZones.length} delivery areas` : "Follow each step from your account",
+   deliveryZones?.length > 0 ? `To ${deliveryZones.length} delivery ${deliveryZones.length === 1 ? "area" : "areas"}` : "Follow each step from your account",
   ],
   productRequests
    ? ["fas fa-search-plus", "Can't find it?", "Send us a link and we'll price it"]

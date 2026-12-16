@@ -143,6 +143,8 @@ npm run create-admin -- --name "Rango" --email you@yourmail.com
 
 It asks for a password (at least 10 characters). Use a strong one you don't use anywhere else.
 
+To test the live shop before your real catalogue is in, `npm run seed:samples` adds 15 launch products with drawn "Sample photo" pictures. `npm run seed:clear-samples` removes them, and their pictures, when you put in your own products. Products you added yourself stay.
+
 Then start both services and check them:
 
 ```bash

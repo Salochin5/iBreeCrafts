@@ -1,12 +1,17 @@
 import fs from "fs/promises";
 import path from "path";
+import { fileURLToPath } from "url";
 import User from "../models/userModel.js";
 import Product from "../models/productModel.js";
 import Order from "../models/orderModel.js";
-import { privateUploadDir } from "../config/settings.js";
+import { privateUploadDir, uploadDir } from "../config/settings.js";
 import demoUsers from "./demoUsers.js";
 import demoProducts, { DEMO_FILE } from "./demoProducts.js";
 import offeetProducts from "./offeetProducts.js";
+import sampleProducts from "./sampleProducts.js";
+
+const SAMPLE_IMAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), "sample-images");
+const sampleUpload = (file) => `sample-${file}`;
 
 const isProduction = () => process.env.NODE_ENV === "production";
 
@@ -63,6 +68,36 @@ export const seedOffeet = async () => {
   );
  }
  return offeetProducts.length;
+};
+
+/**
+ * Launch products with sample pictures, published, for testing the live shop.
+ * Matched by name, so a second run adds nothing twice and keeps your edits.
+ */
+export const seedSamples = async () => {
+ const admin = await firstAdmin();
+ await fs.mkdir(uploadDir(), { recursive: true });
+ let added = 0;
+ for (const { imageFile, ...p } of sampleProducts) {
+  const stored = sampleUpload(imageFile);
+  await fs.copyFile(path.join(SAMPLE_IMAGES, imageFile), path.resolve(uploadDir(), stored));
+  const result = await Product.updateOne(
+   { name: p.name, isSample: true },
+   { $setOnInsert: { ...p, image: `/uploads/${stored}`, user: admin._id } },
+   { upsert: true }
+  );
+  added += result.upsertedCount;
+ }
+ return { added, total: sampleProducts.length };
+};
+
+/** Remove the sample products and their pictures. Your own products stay. */
+export const clearSamples = async () => {
+ const removed = (await Product.deleteMany({ isSample: true })).deletedCount;
+ for (const { imageFile } of sampleProducts) {
+  await fs.rm(path.resolve(uploadDir(), sampleUpload(imageFile)), { force: true });
+ }
+ return removed;
 };
 
 const demoEmails = () => demoUsers.map((u) => u.email);

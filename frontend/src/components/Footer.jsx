@@ -18,14 +18,14 @@ const href = (key, value) =>
  key === "whatsapp" ? whatsappLink(value) : key === "email" ? `mailto:${value}` : value;
 
 const Footer = () => {
- const { storeName, tagline, contact, productRequests } = useStore();
+ const { storeName, logoUrl, tagline, contact, productRequests } = useStore();
  const links = LINKS.filter(([key]) => contact?.[key]);
  return (
   <footer className='site-footer'>
    <Container>
     <div className='footer-top'>
      <div className='footer-about'>
-      <BrandName storeName={storeName} />
+      <BrandName storeName={storeName} logoUrl={logoUrl} />
       {tagline && <p>{tagline}</p>}
       {links.length > 0 && (
        <div className='footer-links'>

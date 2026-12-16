@@ -86,8 +86,15 @@ export const previewTags = ({ settings, base, path, product }) => {
   ["twitter:image", image],
  ].filter(([, v]) => v);
 
+ // So the page shows the shop's name and logo before its settings load.
+ const brand = [
+  ["store-name", settings.storeName],
+  ["store-logo", settings.logoUrl],
+ ].filter(([, v]) => v);
+
  return [
   `<link rel="canonical" href="${escapeHtml(url)}" />`,
+  ...brand.map(([k, v]) => `<meta name="${k}" content="${escapeHtml(v)}" />`),
   description && `<meta name="description" content="${escapeHtml(description)}" />`,
   ...og.map(([k, v]) => `<meta property="${k}" content="${escapeHtml(v)}" />`),
   ...tw.map(([k, v]) => `<meta name="${k}" content="${escapeHtml(v)}" />`),

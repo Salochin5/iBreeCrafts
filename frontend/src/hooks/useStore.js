@@ -19,8 +19,16 @@ const FALLBACK = {
  serviceFollowUp: "",
 };
 
+// The server puts the shop's name and logo in the page, so the header shows
+// them at once instead of a blank space while the settings load.
+const pageMeta = (name) =>
+ typeof document === "undefined"
+  ? ""
+  : document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") ?? "";
+
 /** The store's public settings (name, currency, contact...). */
 export default function useStore() {
  const { data, isLoading } = useGetSettingsQuery();
- return { ...FALLBACK, ...data, isLoading };
+ const early = data ? {} : { storeName: pageMeta("store-name"), logoUrl: pageMeta("store-logo") };
+ return { ...FALLBACK, ...early, ...data, isLoading };
 }
