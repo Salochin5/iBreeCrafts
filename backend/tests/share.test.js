@@ -91,6 +91,9 @@ describe("link previews", () => {
    assert.equal(meta(html, "og:title"), "Duka Ya Majuu: Shop the world, delivered in Kenya", p);
    assert.equal(meta(html, "og:image"), "https://shop.test/images/logo.png", p);
    assert.equal(meta(html, "og:type"), "website", p);
+   // The header shows the name and logo before the settings load.
+   assert.equal(meta(html, "store-name"), "Duka Ya Majuu", p);
+   assert.equal(meta(html, "store-logo"), "/images/logo.png", p);
    assert.ok(!html.includes("Secret"), p);
   }
  });

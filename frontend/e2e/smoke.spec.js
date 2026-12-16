@@ -1010,3 +1010,47 @@ test("A shared product link carries its photo, name and price for WhatsApp and o
  expect(robots).toContain("Sitemap: ");
  check();
 });
+
+test("The logo shows in the header and the footer, even before the settings load", async ({ page }) => {
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const picture = fs.readFileSync(path.resolve(SCREENS, "../../backend/data/sample-images/nike-air-force-1.webp"));
+ const upload = await admin.post("/api/upload", {
+  headers,
+  multipart: { image: { name: "logo.webp", mimeType: "image/webp", buffer: picture } },
+ });
+ expect(upload.status(), await upload.text()).toBe(200);
+ const logoUrl = await upload.text();
+ const saved = await admin.put("/api/settings/admin", { headers, data: { logoUrl } });
+ expect(saved.status(), await saved.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ try {
+  // Slow settings (as over a slow tunnel): the header already has the logo.
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route("**/api/settings", async (route) => {
+   await held;
+   await route.continue();
+  });
+  await page.goto("/");
+  const headerLogo = page.locator("header img.logo");
+  await expect(headerLogo).toBeVisible();
+  await expect(headerLogo).toHaveAttribute("src", logoUrl);
+  release();
+
+  const footerLogo = page.locator("footer img.logo");
+  await expect(footerLogo).toBeVisible();
+  await expect(footerLogo).toHaveAttribute("alt", "Demo Store");
+  for (const logo of [headerLogo, footerLogo]) {
+   expect(await logo.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  }
+ } finally {
+  await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+  await admin.put("/api/settings/admin", { headers, data: { logoUrl: "" } });
+  await admin.post("/api/users/logout", { headers });
+ }
+ check();
+});

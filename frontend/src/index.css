@@ -1713,6 +1713,10 @@ main .list-group-flush > .list-group-item {
  color: var(--foot-ink);
 }
 
+.site-footer .logo {
+ max-height: 64px;
+}
+
 .site-footer .brand-mark {
  background: var(--accent);
  color: var(--on-accent);

@@ -76,6 +76,9 @@ const productSchema = new mongoose.Schema(
   isPublished: { type: Boolean, default: true },
   // Demo catalogue for client demos (seed:demo), replaced on each run.
   isDemo: { type: Boolean, default: false },
+  // Launch products with sample pictures (seed:samples), for testing the live
+  // shop. Removed with seed:clear-samples.
+  isSample: { type: Boolean, default: false },
   // External: sold elsewhere (Amazon, Etsy...). No cart.
   externalUrl: { type: String, default: "" },
   externalLabel: { type: String, default: "" },
