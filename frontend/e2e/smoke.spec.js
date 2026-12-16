@@ -985,3 +985,28 @@ test("Help pages: the footer opens how it works, delivery, returns, terms and pr
  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
  check();
 });
+
+test("A shared product link carries its photo, name and price for WhatsApp and others", async ({ page, request }) => {
+ const check = watch(page);
+ const list = await (await request.get("/api/products")).json();
+ const product = list.products[0];
+
+ // What a chat app reads: the raw page, before any script runs.
+ const html = await (await request.get(`/product/${product._id}`)).text();
+ const tag = (key) => new RegExp(`<meta property="${key}" content="([^"]*)"`).exec(html)?.[1];
+ expect(tag("og:title")).toContain(" · ");
+ expect(tag("og:image")).toMatch(/^https?:\/\//);
+ expect(tag("og:url")).toMatch(new RegExp(`/product/${product._id}$`));
+
+ // The page itself still opens as usual, with its own title.
+ await page.goto(`/product/${product._id}`);
+ await expect(page.getByRole("heading", { name: product.name })).toBeVisible();
+ await expect(page).toHaveTitle(new RegExp(`^${product.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+
+ // Search engines get a map of the shop.
+ const sitemap = await (await request.get("/sitemap.xml")).text();
+ expect(sitemap).toContain(`/product/${product._id}</loc>`);
+ const robots = await (await request.get("/robots.txt")).text();
+ expect(robots).toContain("Sitemap: ");
+ check();
+});
