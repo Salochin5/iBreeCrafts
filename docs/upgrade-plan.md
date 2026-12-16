@@ -427,3 +427,7 @@ The pictures are kept in the private folder (`PRIVATE_UPLOAD_DIR/requests`), nev
 # Millie on the laptop
 
 Millie's own side now ships with the store, in `scout/`. `npm run scout` starts her (and `npm run dev` starts her with the store). She listens on this computer only, checks the store's signature on each request, reads the price and weight from the shop's page, and sends the draft back with her key. Pages she can't price come back as "Price by hand" with the reason. Setup is in `docs/millie-scout.md`.
+
+# Help and policy pages
+
+Footer column "Help" and the pages at `/info/how-it-works`, `/info/delivery`, `/info/returns`, `/info/terms` and `/info/privacy`. The text lives in `frontend/src/content/infoPages.jsx` and takes the store name, contact links, delivery areas and payment methods from Admin > Settings. The shop's own promises (hours to report a problem, days to return, days to refund) are the `POLICY` numbers at the top of that file. The register form and Place Order link to the terms. These are a plain starting point, not legal advice: read them before launch and have them checked if you can.

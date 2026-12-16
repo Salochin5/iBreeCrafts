@@ -19,6 +19,7 @@ import PlaceOrderScreen from "./screens/PlaceOrderScreen";
 import OrderScreen from "./screens/OrderScreen";
 import RequestScreen from "./screens/RequestScreen";
 import RequestDetailsScreen from "./screens/RequestDetailsScreen";
+import InfoScreen from "./screens/InfoScreen";
 
 // Admin screens load only when an admin opens them.
 const UserListScreen = lazy(() => import("./screens/UserListScreen"));
@@ -49,6 +50,7 @@ function App() {
       <Route path='/cart/:id?' element={<CartScreen />} />
       <Route path='/login' element={<LoginScreen />} />
       <Route path='/register' element={<RegisterScreen />} />
+      <Route path='/info/:page' element={<InfoScreen />} />
 
       <Route element={<PrivateRoute />}>
        <Route path='/shipping' element={<ShippingScreen />} />

@@ -124,6 +124,10 @@ const PlaceOrderScreen = () => {
         >
          Place Order
         </Button>
+        <p className='form-note mb-0'>
+         By placing your order you agree to our <Link to='/info/terms'>Terms of sale</Link> and{" "}
+         <Link to='/info/returns'>Returns and refunds</Link>.
+        </p>
        </ListGroup.Item>
       </ListGroup>
      </Card>

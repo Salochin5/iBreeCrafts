@@ -2500,3 +2500,102 @@ a.dash-tile:hover {
  color: #fff;
  font-size: 0.8rem;
 }
+
+/* ---- Help and policy pages (/info/...) ---- */
+.form-note {
+ font-size: 0.82rem;
+ color: var(--muted);
+}
+
+.info-wrap {
+ display: grid;
+ grid-template-columns: 220px minmax(0, 1fr);
+ gap: 2.5rem;
+ padding: 2rem 0 3rem;
+ align-items: start;
+}
+
+.info-nav {
+ position: sticky;
+ top: 6rem;
+ display: flex;
+ flex-direction: column;
+ gap: 0.25rem;
+}
+
+.info-nav a {
+ padding: 0.55rem 0.9rem;
+ border-radius: var(--r-sm);
+ color: var(--muted);
+ text-decoration: none;
+ font-weight: 500;
+}
+
+.info-nav a:hover {
+ color: var(--ink);
+ background: var(--tint);
+}
+
+.info-nav a.active {
+ color: var(--on-brand);
+ background: var(--brand);
+}
+
+.info-page {
+ max-width: 44rem;
+ background: var(--surface);
+ border: 1px solid var(--line);
+ border-radius: var(--r-lg);
+ padding: 2rem 2.25rem;
+ box-shadow: var(--shadow-sm);
+}
+
+.info-page h1 {
+ margin-bottom: 1rem;
+}
+
+.info-page h2 {
+ font-size: 1.2rem;
+ margin: 1.75rem 0 0.5rem;
+}
+
+.info-page .lead {
+ color: var(--ink);
+}
+
+.info-page a {
+ color: var(--brand);
+}
+
+.info-table {
+ margin: 0.5rem 0 0;
+ --bs-table-bg: transparent;
+ --bs-table-color: var(--ink);
+ border-color: var(--line);
+}
+
+@media (max-width: 767px) {
+ .info-wrap {
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  padding-top: 1rem;
+ }
+
+ .info-nav {
+  position: static;
+  flex-direction: row;
+  overflow-x: auto;
+  scrollbar-width: none;
+ }
+
+ .info-nav a {
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 0.4rem 0.9rem;
+ }
+
+ .info-page {
+  padding: 1.5rem 1.25rem;
+ }
+}

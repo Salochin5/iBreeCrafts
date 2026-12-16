@@ -3,6 +3,7 @@ import { Container } from "react-bootstrap";
 import BrandName from "./BrandName";
 import useStore from "../hooks/useStore";
 import { whatsappLink } from "../utils/format";
+import { INFO_LINKS } from "../content/infoPages";
 
 const LINKS = [
  ["whatsapp", "fab fa-whatsapp", "WhatsApp"],
@@ -58,6 +59,14 @@ const Footer = () => {
          WhatsApp us
         </a>
        )}
+      </div>
+      <div>
+       <h4>Help</h4>
+       {INFO_LINKS.map(([slug, label]) => (
+        <Link key={slug} to={`/info/${slug}`}>
+         {label}
+        </Link>
+       ))}
       </div>
      </div>
     </div>
