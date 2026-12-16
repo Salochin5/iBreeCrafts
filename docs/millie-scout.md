@@ -24,6 +24,21 @@ Give Millie the same secret and key. Then set your rules in Admin > Settings > R
 
 Draft price per item = price abroad × USD rate × (1 + markup), rounded up to a whole shilling. Delivery = max(minimum, weight × quantity × rate per kg), rounded up.
 
+## Run Millie on your laptop
+
+Millie's code is in `scout/`. She needs nothing extra installed: she reads the same `.env` as the store.
+
+1. Make two secrets: run `openssl rand -hex 24` twice.
+2. In `.env`, set `SCOUT_WEBHOOK_URL=http://127.0.0.1:8787/requests`, and the two secrets as `SCOUT_WEBHOOK_SECRET` and `SCOUT_API_KEY`.
+3. Restart with `npm run dev`. It now starts the store, the shop pages and Millie together. To run her alone: `npm run scout`.
+4. You should see "Millie is listening on http://localhost:8787/requests". Admin > Settings > Requests then says Millie gets each new request.
+
+What she does with each request: she checks the store's signature, answers at once, opens the link and reads the price, currency, weight and name from the page (its product data first, then Amazon-style price boxes and "Item Weight" lines). She converts Gulf prices (AED, SAR, QAR, OMR, BHD) to dollars at their fixed rates. She sends the draft back to the store with her key. When she can't price it (no price, sold out, a currency she can't convert, or the shop turns her away), she sends "Price by hand" with the reason, and you price it yourself.
+
+She only listens on this computer, and she only opens public web pages on normal ports: never the laptop itself, your router or anything else on your home network, even when a link redirects there. Pages are cut off at 4 MB and 15 seconds.
+
+Some big shops block page readers; those requests come to you as "Price by hand". She doesn't log in anywhere or get round those blocks.
+
 ## What the store sends Millie
 
 `POST SCOUT_WEBHOOK_URL`, as soon as the request is saved:
