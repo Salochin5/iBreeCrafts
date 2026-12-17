@@ -10,6 +10,7 @@ import { emailConfig } from "../config/settings.js";
 import { emailOrderPlaced, emailRequestQuoted, emailRequestDeclined } from "../services/customerEmails.js";
 import { alert, badRequest, cleanAddress, isOwner, PAYMENT_METHODS } from "./orderController.js";
 import { removeFiles, screenshotDir } from "../middleware/requestScreenshots.js";
+import { needsEmailCode } from "../services/emailCode.js";
 
 const MAX_OPEN_PER_USER = 20;
 const MAX_QTY = 20;
@@ -133,6 +134,10 @@ export const createRequest = asyncHandler(async (req, res) => {
 
 const saveNewRequest = async (req, res) => {
  const settings = await requireEnabled(res);
+ if (needsEmailCode(req.user)) {
+  res.status(403);
+  throw new Error("Confirm your email first: we'll send you a 6-digit code");
+ }
  const url = cleanUrl(res, req.body?.url);
  const details = typeof req.body?.details === "string" ? req.body.details.trim() : "";
  if (details.length > 1000) badRequest(res, "Keep the details under 1000 characters");

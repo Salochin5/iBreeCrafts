@@ -11,14 +11,18 @@ import {
  deleteUser,
  getUserById,
  updateUser,
+ sendEmailCode,
+ verifyEmail,
 } from "../controllers/userController.js";
 import { protect, optionalAuth, admin } from "../middleware/authMiddleware.js";
-import { loginLimiter, registerLimiter } from "../middleware/rateLimit.js";
+import { loginLimiter, registerLimiter, codeSendLimiter, codeCheckLimiter } from "../middleware/rateLimit.js";
 
 router.route("/").post(registerLimiter, registerUser).get(protect, admin, getUsers);
 router.post("/login", loginLimiter, authUser);
 router.post("/logout", logoutUser);
 router.get("/session", optionalAuth, getSession);
+router.post("/verify-email/send", protect, codeSendLimiter, sendEmailCode);
+router.post("/verify-email", protect, codeCheckLimiter, verifyEmail);
 router
  .route("/profile")
  .get(protect, getUserProfile)

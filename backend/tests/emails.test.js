@@ -82,7 +82,7 @@ before(async () => {
  app = createApp();
  const [adminUser, alice] = await User.create([
   { name: "Admin", email: "admin@example.com", password: "adminpass", isAdmin: true },
-  { name: "Alice Wanjiku", email: "alice@example.com", password: "alicepass" },
+  { name: "Alice Wanjiku", email: "alice@example.com", password: "alicepass", emailVerified: true },
  ]);
  adminToken = generateToken(adminUser._id);
  aliceToken = generateToken(alice._id);
@@ -251,5 +251,119 @@ describe("Request emails", () => {
   const [declined] = await waitFor(1);
   assert.equal(declined.body.subject, "About your request at Duka Ya Majuu");
   assert.match(declined.body.text, /The seller does not ship to Kenya/);
+ });
+});
+
+describe("Email codes", () => {
+ const codeIn = (email) => email.body.text.match(/code is (\d{6})/)?.[1];
+ // Let the next code go out now instead of in a minute.
+ const skipWait = (email) =>
+  User.updateOne({ email }, { $set: { "emailCode.sentAt": new Date(Date.now() - 61_000) } });
+
+ test("a new buyer confirms their email with a code before sending a request", async () => {
+  const buyer = api();
+  const joined = await buyer
+   .post("/api/users")
+   .send({ name: "Brian Otieno", email: "brian@example.com", password: "brianpass" });
+  assert.equal(joined.status, 201, JSON.stringify(joined.body));
+  assert.equal(joined.body.emailVerified, false);
+  const [welcome] = await waitFor(1);
+  assert.deepEqual(welcome.body.to, ["brian@example.com"]);
+  const first = codeIn(welcome);
+  assert.match(welcome.body.subject, new RegExp(`^${first} is your Duka Ya Majuu code$`));
+
+  const { body: settings } = await api().get("/api/settings");
+  assert.equal(settings.emailCodes, true, "the shop tells the page codes are on");
+
+  const blocked = await buyer.post("/api/requests").send({ url: "https://www.amazon.com/dp/B0X" });
+  assert.equal(blocked.status, 403);
+  assert.match(blocked.body.message, /Confirm your email first/);
+
+  // Another code can't go out within a minute of the last one.
+  const tooSoon = await buyer.post("/api/users/verify-email/send");
+  assert.equal(tooSoon.status, 429);
+  assert.match(tooSoon.body.message, /Wait \d+ seconds/);
+
+  const wrong = await buyer.post("/api/users/verify-email").send({ code: first === "000000" ? "111111" : "000000" });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.body.message, /isn't right/);
+
+  // A new code replaces the old one.
+  await skipWait("brian@example.com");
+  sent.length = 0;
+  const again = await buyer.post("/api/users/verify-email/send");
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const second = codeIn((await waitFor(1))[0]);
+  if (first !== second) {
+   const old = await buyer.post("/api/users/verify-email").send({ code: first });
+   assert.equal(old.status, 400, "the first code stops working");
+  }
+
+  const ok = await buyer.post("/api/users/verify-email").send({ code: ` ${second.slice(0, 3)} ${second.slice(3)} ` });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.emailVerified, true);
+  const { body: session } = await buyer.get("/api/users/session");
+  assert.equal(session.user.emailVerified, true);
+
+  const asked = await buyer.post("/api/requests").send({ url: "https://www.amazon.com/dp/B0X" });
+  assert.equal(asked.status, 201, JSON.stringify(asked.body));
+
+  // The code is never sent back to the page.
+  const stored = await User.findOne({ email: "brian@example.com" }).select("+emailCode").lean();
+  assert.equal(stored.emailCode, undefined, "a used code is cleared");
+
+  // A new address has to be confirmed again.
+  const moved = await buyer.put("/api/users/profile").send({ email: "brian.o@example.com" });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal(moved.body.emailVerified, false);
+  const blockedAgain = await buyer.post("/api/requests").send({ url: "https://www.amazon.com/dp/B0Y" });
+  assert.equal(blockedAgain.status, 403);
+ });
+
+ test("a code stops working after five wrong tries or 15 minutes", async () => {
+  const buyer = api();
+  await buyer.post("/api/users").send({ name: "Cate", email: "cate@example.com", password: "catepass" });
+  const code = codeIn((await waitFor(1))[0]);
+  const wrongCode = code === "123456" ? "654321" : "123456";
+  for (let i = 0; i < 5; i++) {
+   assert.equal((await buyer.post("/api/users/verify-email").send({ code: wrongCode })).status, 400);
+  }
+  const locked = await buyer.post("/api/users/verify-email").send({ code });
+  assert.equal(locked.status, 400);
+  assert.match(locked.body.message, /Too many tries/);
+
+  await skipWait("cate@example.com");
+  sent.length = 0;
+  await buyer.post("/api/users/verify-email/send");
+  const fresh = codeIn((await waitFor(1))[0]);
+  await User.updateOne({ email: "cate@example.com" }, { $set: { "emailCode.expiresAt": new Date(Date.now() - 1000) } });
+  const expired = await buyer.post("/api/users/verify-email").send({ code: fresh });
+  assert.equal(expired.status, 400);
+  assert.match(expired.body.message, /expired/);
+ });
+
+ test("the admin never needs a code, and with emails off nobody does", async () => {
+  const adminAsk = await api()
+   .post("/api/requests")
+   .set(auth(adminToken))
+   .send({ url: "https://www.amazon.com/dp/B0ADMIN" });
+  assert.equal(adminAsk.status, 201, JSON.stringify(adminAsk.body));
+
+  const key = process.env.EMAIL_API_KEY;
+  process.env.EMAIL_API_KEY = "";
+  try {
+   const buyer = api();
+   const joined = await buyer.post("/api/users").send({ name: "Dan", email: "dan@example.com", password: "danpass" });
+   assert.equal(joined.status, 201);
+   const { body: settings } = await api().get("/api/settings");
+   assert.equal(settings.emailCodes, false);
+   const asked = await buyer.post("/api/requests").send({ url: "https://www.amazon.com/dp/B0DAN" });
+   assert.equal(asked.status, 201, JSON.stringify(asked.body));
+   const send = await buyer.post("/api/users/verify-email/send");
+   assert.equal(send.status, 503);
+   assert.equal((await waitFor(1)).length, 0);
+  } finally {
+   process.env.EMAIL_API_KEY = key;
+  }
  });
 });

@@ -22,3 +22,8 @@ export const registerLimiter = limiter(
  Number(process.env.REGISTER_RATE_LIMIT) || 5,
  "Too many accounts created, please try again later"
 );
+
+// Email codes: 10 asks and 20 checks per IP per hour, on top of the
+// per-account limits (one code a minute, five tries a code).
+export const codeSendLimiter = limiter(60 * 60 * 1000, 10, "Too many codes asked for, please try again later");
+export const codeCheckLimiter = limiter(60 * 60 * 1000, 20, "Too many tries, please try again later");

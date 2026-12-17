@@ -1063,3 +1063,70 @@ test("The logo shows in the header and the footer, even before the settings load
  }
  check();
 });
+
+test("A new buyer confirms their email with a code before the request form opens", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const check = watch(page);
+ const admin = page.request;
+ const headers = { Origin: ORIGIN };
+ await admin.post("/api/users/login", { headers, data: { email: "admin@example.com", password: "123456" } });
+ const on = await admin.put("/api/settings/admin", { headers, data: { productRequests: true } });
+ expect(on.status(), await on.text()).toBe(200);
+ await admin.post("/api/users/logout", { headers });
+
+ // This test server sends no email, so the page is told codes are on and the
+ // code check is answered here; the server side is covered by the backend tests.
+ let verified = false;
+ const sent = [];
+ await page.route("**/api/settings", async (route) => {
+  const res = await route.fetch();
+  await route.fulfill({ response: res, json: { ...(await res.json()), emailCodes: true } });
+ });
+ await page.route("**/api/users/session", async (route) => {
+  const res = await route.fetch();
+  const body = await res.json();
+  await route.fulfill({
+   response: res,
+   json: body.user ? { user: { ...body.user, emailVerified: verified } } : body,
+  });
+ });
+ await page.route("**/api/users/verify-email/send", (route) => {
+  sent.push(Date.now());
+  return route.fulfill({ json: { sent: true, email: "john@example.com" } });
+ });
+ await page.route("**/api/users/verify-email", (route) => {
+  expect(route.request().postDataJSON()).toEqual({ code: "246810" });
+  verified = true;
+  return route.fulfill({
+   json: { _id: "x", name: "John Doe", email: "john@example.com", isAdmin: false, emailVerified: true },
+  });
+ });
+
+ try {
+  await page.goto("/login?redirect=request");
+  await signIn(page, "john@example.com");
+  await expect(page).toHaveURL(/\/request$/);
+  const box = page.getByTestId("verify-email");
+  await expect(box).toContainText("Confirm your email");
+  await expect(box).toContainText("john@example.com");
+  await expect(page.getByLabel("Link to the product")).toHaveCount(0);
+
+  await box.getByRole("button", { name: "Send a new code" }).click();
+  await expect(box).toContainText("A new code is on its way");
+  await expect(box.getByRole("button", { name: /Send a new code in \d+s/ })).toBeDisabled();
+  expect(sent).toHaveLength(1);
+
+  const confirm = box.getByRole("button", { name: "Confirm" });
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel("Code from the email").fill("246810");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(SCREENS, `${width}-18a-request-confirm-email.png`), fullPage: true });
+  await confirm.click();
+
+  await expect(page.getByLabel("Link to the product")).toBeVisible();
+  await expect(page.getByTestId("verify-email")).toHaveCount(0);
+ } finally {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+ }
+ check();
+});

@@ -65,6 +65,8 @@ export const publicStoreSettings = (s) => {
    mpesa: rest.paymentMethods.mpesa && mpesaReady(),
    paypal: rest.paymentMethods.paypal && paypalReady(rest),
   },
+  // Buyers confirm their email with a code before sending a request.
+  emailCodes: emailReady(),
  };
 };
 
