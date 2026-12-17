@@ -1,15 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Form, Button, Row, Col, Table } from "react-bootstrap";
+import { Form, Button, Row, Col } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import VerifyEmail from "../components/VerifyEmail";
 import useStore from "../hooks/useStore";
 import { useGetProfileQuery, useUpdateProfileMutation } from "../slices/usersApi";
-import { useGetMyOrdersQuery } from "../slices/ordersApi";
-import { errorMessage, formatPrice } from "../utils/format";
-import { statusLabel } from "../utils/tracking";
+import { errorMessage } from "../utils/format";
 
 const ProfileForm = ({ user }) => {
  const [name, setName] = useState(user.name);
@@ -92,67 +90,28 @@ const ProfileForm = ({ user }) => {
  );
 };
 
-const NotYet = () => <i className='fas fa-times' style={{ color: "red" }}></i>;
-
 const ProfileScreen = () => {
  const { data: user, isLoading, error } = useGetProfileQuery();
  const { emailCodes } = useStore();
- const { data: orders, isLoading: loadingOrders, error: errorOrders } = useGetMyOrdersQuery();
 
  return (
-  <Row>
+  <Row className='justify-content-center'>
    <Meta title='Profile' />
-   <Col md={3}>
-    <h2>User profile</h2>
+   <Col md={8} lg={6}>
+    <h1>Profile</h1>
     {isLoading ? (
      <Loader />
     ) : error ? (
      <Message variant='danger'>{errorMessage(error)}</Message>
     ) : (
      <>
-      {emailCodes && !user.isAdmin && !user.emailVerified && (
-       <VerifyEmail email={user.email} />
-      )}
+      {emailCodes && !user.isAdmin && !user.emailVerified && <VerifyEmail email={user.email} />}
       <ProfileForm key={`${user._id}-${user.email}`} user={user} />
      </>
     )}
-   </Col>
-   <Col md={9}>
-    <h2>My Orders</h2>
-    {loadingOrders ? (
-     <Loader />
-    ) : errorOrders ? (
-     <Message variant='danger'>{errorMessage(errorOrders)}</Message>
-    ) : (
-     <Table striped bordered hover responsive className='table-sm'>
-      <thead>
-       <tr>
-        <th>ID</th>
-        <th>DATE</th>
-        <th>TOTAL</th>
-        <th>PAID</th>
-        <th>STATUS</th>
-        <th></th>
-       </tr>
-      </thead>
-      <tbody>
-       {orders.map((order) => (
-        <tr key={order._id}>
-         <td>{order._id}</td>
-         <td>{order.createdAt.substring(0, 10)}</td>
-         <td>{formatPrice(order.totalPrice, order.currency)}</td>
-         <td>{order.isPaid ? order.paidAt.substring(0, 10) : <NotYet />}</td>
-         <td>{statusLabel(order)}</td>
-         <td>
-          <Button as={Link} to={`/order/${order._id}`} className='btn-sm me-1' variant='light'>
-           Details
-          </Button>
-         </td>
-        </tr>
-       ))}
-      </tbody>
-     </Table>
-    )}
+    <p className='mt-4'>
+     <Link to='/orders'>See your orders</Link>
+    </p>
    </Col>
   </Row>
  );

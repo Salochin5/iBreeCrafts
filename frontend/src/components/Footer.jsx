@@ -52,7 +52,7 @@ const Footer = () => {
       </div>
       <div>
        <h4>Account</h4>
-       <Link to='/profile'>My orders</Link>
+       <Link to='/orders'>My orders</Link>
        <Link to='/login'>Log in</Link>
        {contact?.whatsapp && (
         <a href={whatsappLink(contact.whatsapp)} target='_blank' rel='noopener noreferrer'>

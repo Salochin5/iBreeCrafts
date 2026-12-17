@@ -1130,3 +1130,26 @@ test("A new buyer confirms their email with a code before the request form opens
  }
  check();
 });
+
+test("The buyer's name menu has Profile, Orders and Logout, each on its own page", async ({ page }, testInfo) => {
+ const width = testInfo.project.name;
+ const check = watch(page);
+ await page.goto("/login?redirect=profile");
+ await signIn(page, "john@example.com");
+ await expect(page).toHaveURL(/\/profile$/);
+ await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+ await expect(page.getByRole("heading", { name: "My orders" })).toHaveCount(0);
+
+ await openNav(page);
+ await page.getByRole("button", { name: "John Doe" }).click();
+ const menu = page.locator(".dropdown-menu.show");
+ await expect(menu.locator(".dropdown-item")).toHaveText(["Profile", "Orders", "Logout"]);
+ // On a phone the menu opens inside the sliding navbar, so only the wide screen gets a picture.
+ if (width === "1280") await page.screenshot({ path: path.join(SCREENS, `${width}-28-buyer-menu.png`) });
+ await menu.getByRole("button", { name: "Orders" }).or(menu.getByRole("link", { name: "Orders" })).click();
+ await expect(page).toHaveURL(/\/orders$/);
+ await expect(page.getByRole("heading", { name: "My orders" })).toBeVisible();
+
+ await logout(page, "John Doe");
+ check();
+});

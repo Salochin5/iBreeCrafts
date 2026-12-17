@@ -13,6 +13,7 @@ import CartScreen from "./screens/CartScreen";
 import LoginScreen from "./screens/LoginScreen";
 import RegisterScreen from "./screens/RegisterScreen";
 import ProfileScreen from "./screens/ProfileScreen";
+import MyOrdersScreen from "./screens/MyOrdersScreen";
 import ShippingScreen from "./screens/ShippingScreen";
 import PaymentScreen from "./screens/PaymentScreen";
 import PlaceOrderScreen from "./screens/PlaceOrderScreen";
@@ -58,6 +59,7 @@ function App() {
        <Route path='/placeorder' element={<PlaceOrderScreen />} />
        <Route path='/order/:id' element={<OrderScreen />} />
        <Route path='/profile' element={<ProfileScreen />} />
+       <Route path='/orders' element={<MyOrdersScreen />} />
        <Route path='/request' element={<RequestScreen />} />
        <Route path='/request/:id' element={<RequestDetailsScreen />} />
       </Route>
