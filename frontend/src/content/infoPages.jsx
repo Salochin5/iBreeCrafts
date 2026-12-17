@@ -74,7 +74,7 @@ export const INFO_PAGES = {
     <p>For a requested item, we buy it once your payment is confirmed.</p>
     <h2>{s.productRequests ? "4." : "3."} Track it to your door</h2>
     <p>
-     Follow each step under <Link to='/profile'>My orders</Link>. See{" "}
+     Follow each step under <Link to='/orders'>My orders</Link>. See{" "}
      <Link to='/info/delivery'>Delivery</Link> for areas, fees and times.
     </p>
     <p>

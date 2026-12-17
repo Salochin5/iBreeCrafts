@@ -78,9 +78,15 @@ const Header = () => {
        {userInfo ? (
         <NavDropdown title={userInfo.name} id='username' align='end'>
          <NavDropdown.Item as={Link} to='/profile'>
-          Profile
+          <i className='fas fa-user me-2' aria-hidden='true'></i>Profile
          </NavDropdown.Item>
-         <NavDropdown.Item onClick={logoutHandler}>Logout</NavDropdown.Item>
+         <NavDropdown.Item as={Link} to='/orders'>
+          <i className='fas fa-box me-2' aria-hidden='true'></i>Orders
+         </NavDropdown.Item>
+         <NavDropdown.Divider />
+         <NavDropdown.Item onClick={logoutHandler}>
+          <i className='fas fa-sign-out-alt me-2' aria-hidden='true'></i>Logout
+         </NavDropdown.Item>
         </NavDropdown>
        ) : (
         <Nav.Link as={Link} to='/login'>
