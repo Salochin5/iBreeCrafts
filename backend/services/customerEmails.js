@@ -245,3 +245,19 @@ export const emailRequestDeclined = quietly(async (requestId) => {
   settings
  );
 });
+
+/** The 6-digit code a buyer types to confirm their email. Returns true when sent. */
+export const emailVerifyCode = async (user, code) => {
+ const settings = await getStoreSettings();
+ const { html, text } = render({
+  settings,
+  name: user.name,
+  title: "Your code",
+  paragraphs: [
+   `Your ${settings.storeName} code is ${code}`,
+   "Type it on the page that asked for it. It works for 15 minutes.",
+   "If you didn't ask for this, you can ignore this email.",
+  ],
+ });
+ return sendEmail({ to: user.email, toName: user.name, subject: `${code} is your ${settings.storeName} code`, html, text });
+};

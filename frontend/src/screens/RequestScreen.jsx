@@ -5,6 +5,7 @@ import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
 import RequestStatus from "../components/RequestStatus";
+import VerifyEmail from "../components/VerifyEmail";
 import useStore from "../hooks/useStore";
 import { useGetSessionQuery } from "../slices/usersApi";
 import { useCreateRequestMutation, useGetMyRequestsQuery } from "../slices/requestsApi";
@@ -95,9 +96,11 @@ const RequestAction = ({ request }) => {
 
 const RequestScreen = () => {
  const navigate = useNavigate();
- const { storeName, productRequests, isLoading: storeLoading } = useStore();
+ const { storeName, productRequests, emailCodes, isLoading: storeLoading } = useStore();
  const { data: userInfo } = useGetSessionQuery();
  const isAdmin = Boolean(userInfo?.isAdmin);
+ // New buyers confirm their email before their first request.
+ const needsCode = Boolean(emailCodes && userInfo && !isAdmin && !userInfo.emailVerified);
  const [url, setUrl] = useState("");
  // From a search that found nothing: start the details with those words.
  const [searchParams] = useSearchParams();
@@ -154,44 +157,50 @@ const RequestScreen = () => {
       {storeName ? ` ${storeName}` : " We"} will reply with one price that covers the item and delivery to you,
       and you pay only if you accept it.
      </p>
-     {sendError && <Message variant='danger'>{errorMessage(sendError)}</Message>}
-     <Form onSubmit={submitHandler}>
-      <Form.Group controlId='requestUrl' className='mb-2'>
-       <Form.Label>Link to the product</Form.Label>
-       <Form.Control
-        type='url'
-        required
-        placeholder='https://www.amazon.com/...'
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-       />
-      </Form.Group>
-      <Form.Group controlId='requestDetails' className='mb-2'>
-       <Form.Label>Size, colour, model or anything else</Form.Label>
-       <Form.Control
-        as='textarea'
-        rows={3}
-        maxLength={1000}
-        value={details}
-        onChange={(e) => setDetails(e.target.value)}
-       />
-      </Form.Group>
-      <Form.Group controlId='requestQty' className='mb-3'>
-       <Form.Label>How many</Form.Label>
-       <Form.Control
-        type='number'
-        min={1}
-        max={20}
-        value={qty}
-        onChange={(e) => setQty(e.target.value)}
-        style={{ maxWidth: "7rem" }}
-       />
-      </Form.Group>
-      <Screenshots files={files} setFiles={setFiles} />
-      <Button type='submit' disabled={sending}>
-       {sending && files.length ? "Sending..." : "Ask for a price"}
-      </Button>
-     </Form>
+     {needsCode ? (
+      <VerifyEmail email={userInfo.email} intro='Before your first request, confirm your email.' />
+     ) : (
+      <>
+      {sendError && <Message variant='danger'>{errorMessage(sendError)}</Message>}
+      <Form onSubmit={submitHandler}>
+       <Form.Group controlId='requestUrl' className='mb-2'>
+        <Form.Label>Link to the product</Form.Label>
+        <Form.Control
+         type='url'
+         required
+         placeholder='https://www.amazon.com/...'
+         value={url}
+         onChange={(e) => setUrl(e.target.value)}
+        />
+       </Form.Group>
+       <Form.Group controlId='requestDetails' className='mb-2'>
+        <Form.Label>Size, colour, model or anything else</Form.Label>
+        <Form.Control
+         as='textarea'
+         rows={3}
+         maxLength={1000}
+         value={details}
+         onChange={(e) => setDetails(e.target.value)}
+        />
+       </Form.Group>
+       <Form.Group controlId='requestQty' className='mb-3'>
+        <Form.Label>How many</Form.Label>
+        <Form.Control
+         type='number'
+         min={1}
+         max={20}
+         value={qty}
+         onChange={(e) => setQty(e.target.value)}
+         style={{ maxWidth: "7rem" }}
+        />
+       </Form.Group>
+       <Screenshots files={files} setFiles={setFiles} />
+       <Button type='submit' disabled={sending}>
+        {sending && files.length ? "Sending..." : "Ask for a price"}
+       </Button>
+      </Form>
+      </>
+     )}
     </Col>
     <Col md={7}>
      <h2>Your requests</h2>

@@ -2690,3 +2690,19 @@ a.dash-tile:hover {
   padding: 1.5rem 1.25rem;
  }
 }
+
+/* The box where a new buyer types the code from their email. */
+.verify-email {
+ border: 1px solid var(--bs-border-color);
+ border-radius: 0.75rem;
+ padding: 1rem;
+ margin-bottom: 1rem;
+ background: var(--bs-tertiary-bg, transparent);
+}
+.verify-email .verify-code {
+ max-width: 9rem;
+ font-size: 1.25rem;
+ letter-spacing: 0.25em;
+ text-align: center;
+ font-variant-numeric: tabular-nums;
+}

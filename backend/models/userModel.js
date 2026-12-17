@@ -26,12 +26,29 @@ const userSchema = new mongoose.Schema(
    required: true,
    default: false,
   },
+  // Set once the buyer types the code we emailed them.
+  emailVerified: {
+   type: Boolean,
+   default: false,
+  },
+  // The latest emailed code, hashed. Never sent to the browser.
+  emailCode: {
+   type: {
+    hash: String,
+    expiresAt: Date,
+    sentAt: Date,
+    tries: { type: Number, default: 0 },
+   },
+   default: undefined,
+   select: false,
+  },
  },
  {
   timestamps: true,
   toJSON: {
    transform(doc, ret) {
     delete ret.password;
+    delete ret.emailCode;
     return ret;
    },
   },

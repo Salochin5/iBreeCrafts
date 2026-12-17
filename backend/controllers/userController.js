@@ -1,6 +1,7 @@
 import asyncHandler from "express-async-handler";
 import { setAuthCookie, clearAuthCookie } from "../utils/authCookie.js";
 import User from "../models/userModel.js";
+import { emailCodesOn, sendCode, checkCode } from "../services/emailCode.js";
 
 const normalizeEmail = (email) =>
  typeof email === "string" ? email.trim().toLowerCase() : null;
@@ -14,6 +15,7 @@ const publicUser = (user) => ({
  name: user.name,
  email: user.email,
  isAdmin: user.isAdmin,
+ emailVerified: Boolean(user.emailVerified),
 });
 
 // @desc Log in: sets the httpOnly auth cookie
@@ -64,6 +66,8 @@ const registerUser = asyncHandler(async (req, res) => {
 
  if (user) {
   setAuthCookie(res, user._id);
+  // A code is on its way when the store sends email; it never holds up sign-up.
+  if (emailCodesOn()) sendCode(user._id).catch((e) => console.error(`Email code failed: ${e.message}`));
   res.status(201).json(publicUser(user));
  } else {
   res.status(400);
@@ -74,7 +78,12 @@ const registerUser = asyncHandler(async (req, res) => {
 const applyNameEmailPassword = (user, body) => {
  if (isNonEmptyString(body.name)) user.name = body.name;
  const email = normalizeEmail(body.email);
- if (email) user.email = email;
+ // A new address has to be confirmed again.
+ if (email && email !== user.email) {
+  user.email = email;
+  user.emailVerified = false;
+  user.emailCode = undefined;
+ }
  if (isNonEmptyString(body.password)) user.password = body.password;
 };
 
@@ -102,16 +111,45 @@ const getUserProfile = asyncHandler(async (req, res) => {
  const user = await User.findById(req.user._id);
 
  if (user) {
-  res.json({
-   _id: user._id,
-   name: user.name,
-   email: user.email,
-   isAdmin: user.isAdmin,
-  });
+  res.json(publicUser(user));
  } else {
   res.status(404);
   throw new Error("User Not Found");
  }
+});
+
+// @desc Email the logged-in buyer a 6-digit code
+// @route POST /api/users/verify-email/send
+// @access Private
+const sendEmailCode = asyncHandler(async (req, res) => {
+ if (req.user.emailVerified) return res.json({ verified: true });
+ if (!emailCodesOn()) {
+  res.status(503);
+  throw new Error("This store can't send email yet");
+ }
+ const result = await sendCode(req.user._id);
+ if (result.wait) {
+  res.status(429);
+  throw new Error(`Wait ${result.wait} seconds before asking for another code`);
+ }
+ if (!result.sent) {
+  res.status(502);
+  throw new Error("The email didn't go out. Try again in a minute");
+ }
+ res.json({ sent: true, email: req.user.email });
+});
+
+// @desc Confirm the buyer's email with the code they were sent
+// @route POST /api/users/verify-email
+// @access Private
+const verifyEmail = asyncHandler(async (req, res) => {
+ if (req.user.emailVerified) return res.json(publicUser(req.user));
+ const result = await checkCode(req.user._id, req.body?.code);
+ if (!result.ok) {
+  res.status(400);
+  throw new Error(result.message);
+ }
+ res.json(publicUser(result.user));
 });
 
 // @desc Update user Profile
@@ -185,12 +223,7 @@ const updateUser = asyncHandler(async (req, res) => {
 
   const updatedUser = await user.save();
 
-  res.json({
-   _id: updatedUser._id,
-   name: updatedUser.name,
-   email: updatedUser.email,
-   isAdmin: updatedUser.isAdmin,
-  });
+  res.json(publicUser(updatedUser));
  } else {
   res.status(404);
   throw new Error("User Not Found");
@@ -198,6 +231,8 @@ const updateUser = asyncHandler(async (req, res) => {
 });
 
 export {
+ sendEmailCode,
+ verifyEmail,
  authUser,
  logoutUser,
  getSession,

@@ -35,6 +35,14 @@ export const usersApi = apiSlice.injectEndpoints({
   logout: builder.mutation({
    query: () => ({ url: "/api/users/logout", method: "POST" }),
   }),
+  // Email the buyer a 6-digit code to confirm their address.
+  sendEmailCode: builder.mutation({
+   query: () => ({ url: "/api/users/verify-email/send", method: "POST" }),
+  }),
+  verifyEmail: builder.mutation({
+   query: (code) => ({ url: "/api/users/verify-email", method: "POST", body: { code } }),
+   onQueryStarted: setSessionFromResponse,
+  }),
   getProfile: builder.query({
    query: () => "/api/users/profile",
    providesTags: [PROFILE],
@@ -73,6 +81,8 @@ export const {
  useLogoutMutation,
  useGetProfileQuery,
  useUpdateProfileMutation,
+ useSendEmailCodeMutation,
+ useVerifyEmailMutation,
  useGetUsersQuery,
  useGetUserDetailsQuery,
  useUpdateUserMutation,

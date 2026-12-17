@@ -4,6 +4,8 @@ import { Form, Button, Row, Col, Table } from "react-bootstrap";
 import Message from "../components/Message";
 import Loader from "../components/Loader";
 import Meta from "../components/Meta";
+import VerifyEmail from "../components/VerifyEmail";
+import useStore from "../hooks/useStore";
 import { useGetProfileQuery, useUpdateProfileMutation } from "../slices/usersApi";
 import { useGetMyOrdersQuery } from "../slices/ordersApi";
 import { errorMessage, formatPrice } from "../utils/format";
@@ -94,6 +96,7 @@ const NotYet = () => <i className='fas fa-times' style={{ color: "red" }}></i>;
 
 const ProfileScreen = () => {
  const { data: user, isLoading, error } = useGetProfileQuery();
+ const { emailCodes } = useStore();
  const { data: orders, isLoading: loadingOrders, error: errorOrders } = useGetMyOrdersQuery();
 
  return (
@@ -106,7 +109,12 @@ const ProfileScreen = () => {
     ) : error ? (
      <Message variant='danger'>{errorMessage(error)}</Message>
     ) : (
-     <ProfileForm key={user._id} user={user} />
+     <>
+      {emailCodes && !user.isAdmin && !user.emailVerified && (
+       <VerifyEmail email={user.email} />
+      )}
+      <ProfileForm key={`${user._id}-${user.email}`} user={user} />
+     </>
     )}
    </Col>
    <Col md={9}>
