@@ -1,12 +1,13 @@
 import { rateLimit } from "express-rate-limit";
 
-const limiter = (windowMs, limit, message) =>
+const limiter = (windowMs, limit, message, options = {}) =>
  rateLimit({
   windowMs,
   limit,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { message },
+  ...options,
  });
 
 // 10 login attempts per IP per 15 minutes.
@@ -15,6 +16,12 @@ export const loginLimiter = limiter(
  Number(process.env.LOGIN_RATE_LIMIT) || 10,
  "Too many login attempts, please try again later"
 );
+
+// 10 refused profile changes per IP per 15 minutes, so the current password
+// can't be guessed there. Changes that go through don't count.
+export const profileLimiter = limiter(15 * 60 * 1000, 10, "Too many tries, please try again later", {
+ skipSuccessfulRequests: true,
+});
 
 // 5 new accounts per IP per hour.
 export const registerLimiter = limiter(

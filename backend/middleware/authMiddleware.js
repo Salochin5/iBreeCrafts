@@ -21,7 +21,10 @@ const userFromCookie = async (req) => {
  }
 
  const user = await User.findById(decoded.id);
- return user ? { user } : { reason: "user not found" };
+ if (!user) return { reason: "user not found" };
+ // The password was changed after this login.
+ if ((decoded.stamp ?? null) !== (user.sessionStamp ?? null)) return { reason: "token failed" };
+ return { user };
 };
 
 const protect = asyncHandler(async (req, res, next) => {

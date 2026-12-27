@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
@@ -31,6 +32,9 @@ const userSchema = new mongoose.Schema(
    type: Boolean,
    default: false,
   },
+  // Replaced at every password change: logins made before it stop working.
+  // Unset until the first change.
+  sessionStamp: String,
   // The latest emailed code, hashed. Never sent to the browser.
   emailCode: {
    type: {
@@ -49,6 +53,7 @@ const userSchema = new mongoose.Schema(
    transform(doc, ret) {
     delete ret.password;
     delete ret.emailCode;
+    delete ret.sessionStamp;
     return ret;
    },
   },
@@ -66,6 +71,7 @@ userSchema.pre("save", async function () {
  if (!this.isModified("password")) {
   return;
  }
+ if (!this.isNew) this.sessionStamp = crypto.randomUUID();
 
  const salt = await bcrypt.genSalt(10);
  this.password = await bcrypt.hash(this.password, salt);

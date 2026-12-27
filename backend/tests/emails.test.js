@@ -313,7 +313,7 @@ describe("Email codes", () => {
   assert.equal(stored.emailCode, undefined, "a used code is cleared");
 
   // A new address has to be confirmed again.
-  const moved = await buyer.put("/api/users/profile").send({ email: "brian.o@example.com" });
+  const moved = await buyer.put("/api/users/profile").send({ email: "brian.o@example.com", currentPassword: "brianpass" });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   assert.equal(moved.body.emailVerified, false);
   const blockedAgain = await buyer.post("/api/requests").send({ url: "https://www.amazon.com/dp/B0Y" });
@@ -353,7 +353,7 @@ describe("Email codes", () => {
   process.env.EMAIL_API_KEY = "";
   try {
    const buyer = api();
-   const joined = await buyer.post("/api/users").send({ name: "Dan", email: "dan@example.com", password: "danpass" });
+   const joined = await buyer.post("/api/users").send({ name: "Dan", email: "dan@example.com", password: "danspass" });
    assert.equal(joined.status, 201);
    const { body: settings } = await api().get("/api/settings");
    assert.equal(settings.emailCodes, false);
