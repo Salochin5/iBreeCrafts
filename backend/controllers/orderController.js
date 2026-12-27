@@ -663,6 +663,7 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
  const order = await Order.findById(req.params.id);
 
  if (order) {
+  if (!order.isPaid) badRequest(res, "Mark the order paid first");
   order.isDelivered = true;
   order.deliveredAt = Date.now();
   if (order.requiresShipping !== false && order.status !== "delivered") {
