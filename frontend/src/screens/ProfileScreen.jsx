@@ -14,7 +14,9 @@ const ProfileForm = ({ user }) => {
  const [email, setEmail] = useState(user.email);
  const [password, setPassword] = useState("");
  const [confirmPassword, setConfirmPassword] = useState("");
+ const [currentPassword, setCurrentPassword] = useState("");
  const [message, setMessage] = useState(null);
+ const needsCurrent = password !== "" || email.trim().toLowerCase() !== user.email;
 
  const [updateProfile, { isLoading, error, isSuccess }] = useUpdateProfileMutation();
 
@@ -24,11 +26,21 @@ const ProfileForm = ({ user }) => {
    setMessage("Passwords do not match");
    return;
   }
+  if (password && password.length < 8) {
+   setMessage("Password must be at least 8 characters");
+   return;
+  }
   setMessage(null);
   try {
-   await updateProfile({ name, email, ...(password ? { password } : {}) }).unwrap();
+   await updateProfile({
+    name,
+    email,
+    ...(password ? { password } : {}),
+    ...(needsCurrent ? { currentPassword } : {}),
+   }).unwrap();
    setPassword("");
    setConfirmPassword("");
+   setCurrentPassword("");
   } catch {
    // shown below
   }
@@ -61,11 +73,12 @@ const ProfileForm = ({ user }) => {
     </Form.Group>
 
     <Form.Group controlId='password'>
-     <Form.Label>Password</Form.Label>
+     <Form.Label>New Password</Form.Label>
      <Form.Control
       type='password'
-      placeholder='Enter password'
+      placeholder='At least 8 characters'
       autoComplete='new-password'
+      minLength={8}
       value={password}
       onChange={(e) => setPassword(e.target.value)}
      ></Form.Control>
@@ -81,6 +94,20 @@ const ProfileForm = ({ user }) => {
       onChange={(e) => setConfirmPassword(e.target.value)}
      ></Form.Control>
     </Form.Group>
+
+    {needsCurrent && (
+     <Form.Group controlId='currentpassword'>
+      <Form.Label>Current Password</Form.Label>
+      <Form.Control
+       type='password'
+       placeholder='Needed to change your email or password'
+       autoComplete='current-password'
+       required
+       value={currentPassword}
+       onChange={(e) => setCurrentPassword(e.target.value)}
+      ></Form.Control>
+     </Form.Group>
+    )}
 
     <Button type='submit' variant='primary' className='my-2' disabled={isLoading}>
      Update

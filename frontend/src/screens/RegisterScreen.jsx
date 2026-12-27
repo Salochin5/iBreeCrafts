@@ -28,6 +28,10 @@ const RegisterScreen = () => {
    setMessage("Passwords do not match");
    return;
   }
+  if (password.length < 8) {
+   setMessage("Password must be at least 8 characters");
+   return;
+  }
   setMessage(null);
   try {
    await register({ name, email, password }).unwrap();
@@ -71,8 +75,9 @@ const RegisterScreen = () => {
      <Form.Label>Password</Form.Label>
      <Form.Control
       type='password'
-      placeholder='Enter password'
+      placeholder='At least 8 characters'
       autoComplete='new-password'
+      minLength={8}
       value={password}
       onChange={(e) => setPassword(e.target.value)}
      ></Form.Control>

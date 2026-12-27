@@ -1153,3 +1153,56 @@ test("The buyer's name menu has Profile, Orders and Logout, each on its own page
  await logout(page, "John Doe");
  check();
 });
+
+test("Passwords: the forms stop a short one, and the profile asks for the current one", async ({ page }, testInfo) => {
+ const check = watch(page);
+ const sent = [];
+ page.on("request", (req) => {
+  if (["POST", "PUT"].includes(req.method()) && /\/api\/users(\/profile)?$/.test(req.url())) sent.push(req.method());
+ });
+ const tooShort = (label) => page.getByLabel(label, { exact: true }).evaluate((el) => el.validity.tooShort);
+
+ await page.goto("/register?redirect=profile");
+ await page.getByLabel("Name", { exact: true }).fill("Pat Buyer");
+ await page.getByLabel("Email Address").fill(`pat-${testInfo.project.name}@example.com`);
+ await page.getByLabel("Password", { exact: true }).fill("1234567");
+ await page.getByLabel("Confirm Password").fill("1234567");
+ await page.getByRole("button", { name: "Register" }).click();
+ expect(await tooShort("Password")).toBe(true);
+ expect(sent).toEqual([]);
+
+ await page.getByLabel("Password", { exact: true }).fill("first-password");
+ await page.getByLabel("Confirm Password").fill("first-password");
+ await page.getByRole("button", { name: "Register" }).click();
+ await expect(page).toHaveURL(/\/profile$/);
+ expect(sent).toEqual(["POST"]);
+
+ // Only a new email or password asks for the current password.
+ const current = page.getByLabel("Current Password");
+ await expect(page.getByLabel("New Password")).toBeVisible();
+ await expect(current).toHaveCount(0);
+ await page.getByLabel("Email Address").fill("other@example.com");
+ await expect(current).toBeVisible();
+ await page.getByLabel("Email Address").fill(`pat-${testInfo.project.name}@example.com`);
+ await expect(current).toHaveCount(0);
+
+ const update = page.getByRole("button", { name: "Update" });
+ await page.getByLabel("New Password").fill("1234567");
+ await page.getByLabel("Confirm Password").fill("1234567");
+ await current.fill("first-password");
+ await update.click();
+ expect(await tooShort("New Password")).toBe(true);
+
+ await page.getByLabel("New Password").fill("second-password");
+ await page.getByLabel("Confirm Password").fill("second-password");
+ await current.fill("");
+ await update.click();
+ expect(await current.evaluate((el) => el.validity.valueMissing)).toBe(true);
+ expect(sent).toEqual(["POST"]);
+
+ await current.fill("first-password");
+ await update.click();
+ await expect(page.getByText("Profile Updated")).toBeVisible();
+ expect(sent).toEqual(["POST", "PUT"]);
+ check();
+});

@@ -25,6 +25,10 @@ const UserForm = ({ user }) => {
    setMessage("Passwords do not match");
    return;
   }
+  if (password && password.length < 8) {
+   setMessage("Password must be at least 8 characters");
+   return;
+  }
   setMessage(null);
   try {
    await updateUser({
@@ -71,6 +75,7 @@ const UserForm = ({ user }) => {
       type='password'
       placeholder='Leave blank to keep the current password'
       autoComplete='new-password'
+      minLength={8}
       value={password}
       onChange={(e) => setPassword(e.target.value)}
      ></Form.Control>
