@@ -8,6 +8,18 @@ const normalizeEmail = (email) =>
 
 const isNonEmptyString = (v) => typeof v === "string" && v.trim() !== "";
 
+const MIN_PASSWORD = 8;
+
+// Left out or blank means "keep the current password".
+const wantsNewPassword = (body) => (body.password ?? "") !== "";
+
+const checkNewPassword = (res, password) => {
+ if (!isNonEmptyString(password) || password.length < MIN_PASSWORD) {
+  res.status(400);
+  throw new Error(`Password must be at least ${MIN_PASSWORD} characters`);
+ }
+};
+
 // What the browser is told about a user. The login itself lives only in the
 // httpOnly cookie, never in a response body.
 const publicUser = (user) => ({
@@ -31,7 +43,7 @@ const authUser = asyncHandler(async (req, res) => {
    : null;
 
  if (user && (await user.matchPassword(password))) {
-  setAuthCookie(res, user._id);
+  setAuthCookie(res, user);
   res.json(publicUser(user));
  } else {
   res.status(401);
@@ -50,6 +62,7 @@ const registerUser = asyncHandler(async (req, res) => {
   res.status(400);
   throw new Error("Name, email and password are required");
  }
+ checkNewPassword(res, password);
 
  const userExists = await User.findOne({ email });
 
@@ -65,7 +78,7 @@ const registerUser = asyncHandler(async (req, res) => {
  });
 
  if (user) {
-  setAuthCookie(res, user._id);
+  setAuthCookie(res, user);
   // A code is on its way when the store sends email; it never holds up sign-up.
   if (emailCodesOn()) sendCode(user._id).catch((e) => console.error(`Email code failed: ${e.message}`));
   res.status(201).json(publicUser(user));
@@ -84,7 +97,7 @@ const applyNameEmailPassword = (user, body) => {
   user.emailVerified = false;
   user.emailCode = undefined;
  }
- if (isNonEmptyString(body.password)) user.password = body.password;
+ if (wantsNewPassword(body)) user.password = body.password;
 };
 
 // @desc Log out: clears the auth cookie. Needs no valid login, so a stale
@@ -152,18 +165,29 @@ const verifyEmail = asyncHandler(async (req, res) => {
  res.json(publicUser(result.user));
 });
 
-// @desc Update user Profile
+// @desc Update user Profile. A new email or password needs currentPassword;
+//       a new password signs out every other session.
 // @route PUT /api/users/profile
 // @access Private
 const updateUserProfile = asyncHandler(async (req, res) => {
- const user = await User.findById(req.user._id);
+ const user = await User.findById(req.user._id).select("+password");
 
  if (user) {
-  applyNameEmailPassword(user, req.body ?? {});
+  const body = req.body ?? {};
+  const email = normalizeEmail(body.email);
+  const newPassword = wantsNewPassword(body);
+  if (newPassword || (email && email !== user.email)) {
+   if (!(await user.matchPassword(body.currentPassword))) {
+    res.status(400);
+    throw new Error("Enter your current password to change your email or password");
+   }
+  }
+  if (newPassword) checkNewPassword(res, body.password);
+  applyNameEmailPassword(user, body);
 
   const updatedUser = await user.save();
 
-  setAuthCookie(res, updatedUser._id);
+  setAuthCookie(res, updatedUser);
   res.json(publicUser(updatedUser));
  } else {
   res.status(404);
@@ -215,6 +239,8 @@ const updateUser = asyncHandler(async (req, res) => {
  const user = await User.findById(req.params.id);
 
  if (user) {
+  const newPassword = wantsNewPassword(req.body ?? {});
+  if (newPassword) checkNewPassword(res, req.body.password);
   applyNameEmailPassword(user, req.body ?? {});
   // Explicit boolean check so an admin can also remove admin rights.
   if (typeof req.body?.isAdmin === "boolean") {
@@ -223,6 +249,8 @@ const updateUser = asyncHandler(async (req, res) => {
 
   const updatedUser = await user.save();
 
+  // An admin who changed their own password here stays signed in on this device.
+  if (newPassword && updatedUser._id.equals(req.user._id)) setAuthCookie(res, updatedUser);
   res.json(publicUser(updatedUser));
  } else {
   res.status(404);

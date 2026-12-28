@@ -195,6 +195,23 @@ describe("Order tracking", () => {
   assert.equal(res.body.tracking.at(-1).status, "delivered");
  });
 
+ test("an order that isn't paid can't be marked delivered", async () => {
+  const { body: order } = await place({
+   orderItems: [{ product: kettle._id.toString(), qty: 1 }],
+   deliveryZone: "Nairobi",
+  });
+  const button = await api().put(`/api/orders/${order._id}/deliver`).set(auth(adminToken));
+  assert.equal(button.status, 400);
+  assert.match(button.body.message, /paid first/);
+  assert.equal((await setStatus(order._id, { status: "delivered" })).status, 400);
+
+  const stored = await Order.findById(order._id);
+  assert.equal(stored.isDelivered, false);
+  assert.equal(stored.deliveredAt, undefined);
+  assert.notEqual(stored.status, "delivered");
+  assert.equal(stored.tracking?.length ?? 0, 0);
+ });
+
  test("orders with nothing to ship have no tracking", async () => {
   const { body: order } = await api()
    .post("/api/orders")

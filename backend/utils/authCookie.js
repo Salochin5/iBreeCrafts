@@ -11,8 +11,8 @@ const cookieOptions = () => ({
  path: "/",
 });
 
-export const setAuthCookie = (res, userId) => {
- res.cookie(AUTH_COOKIE, generateToken(userId), {
+export const setAuthCookie = (res, user) => {
+ res.cookie(AUTH_COOKIE, generateToken(user._id, user.sessionStamp), {
   ...cookieOptions(),
   maxAge: MAX_AGE_MS,
  });

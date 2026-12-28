@@ -592,7 +592,7 @@ describe("login cookie", () => {
 
   const reg = await agent
    .post("/api/users")
-   .send({ name: "Dee", email: "dee@example.com", password: "deepass" });
+   .send({ name: "Dee", email: "dee@example.com", password: "deespass" });
   assert.equal(reg.status, 201);
   assert.equal(reg.body.token, undefined);
   assert.ok(authCookie(reg), "register sets the cookie");
